@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
@@ -27,14 +27,21 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<Id<"tools"> | null>(
     null
   );
-  const [deletingId, setDeletingId] = useState<Id<"tools"> | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const cancelConfirmRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (confirmDeleteId) {
+      cancelConfirmRef.current?.focus();
+    }
+  }, [confirmDeleteId]);
 
   async function handleConfirmDelete(toolId: Id<"tools">, toolName: string) {
     setError(null);
     setStatusMessage(null);
-    setDeletingId(toolId);
+    setBusyIds((prev) => new Set(prev).add(toolId));
     try {
       await removeTool({ toolId });
       setConfirmDeleteId(null);
@@ -42,7 +49,11 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
-      setDeletingId(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(toolId);
+        return next;
+      });
     }
   }
 
@@ -82,7 +93,9 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
+      {error && (
+        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      )}
 
       {listings === undefined ? (
         <div
@@ -118,7 +131,7 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {listings.map((tool) => {
             const isConfirming = confirmDeleteId === tool._id;
-            const isDeleting = deletingId === tool._id;
+            const isDeleting = busyIds.has(tool._id);
 
             return (
               <li
@@ -176,7 +189,9 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
                           {isDeleting ? "Removing..." : "Confirm delete"}
                         </button>
                         <button
+                          ref={cancelConfirmRef}
                           type="button"
+                          autoFocus
                           onClick={() => setConfirmDeleteId(null)}
                           disabled={isDeleting}
                           className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF9F6]"

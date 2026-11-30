@@ -1,9 +1,9 @@
 "use client";
 
-import { useContext, useMemo } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
-import { RotateCcw, Wrench } from "lucide-react";
+import { Check, RotateCcw, Wrench } from "lucide-react";
 import { api } from "../lib/convex";
 import { useAppQuery } from "../lib/convex-hooks";
 import {
@@ -42,7 +42,24 @@ function DemoPublicView({ onSignIn }: { onSignIn: () => void }) {
 
 function DemoShell() {
   const demo = useContext(DemoStoreContext);
+  const [resetNonce, setResetNonce] = useState(0);
+  const [justReset, setJustReset] = useState(false);
+
+  useEffect(() => {
+    if (!justReset) return;
+    const timer = window.setTimeout(() => {
+      setJustReset(false);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [justReset]);
+
   if (!demo) return null;
+
+  function handleReset() {
+    demo?.resetDemo();
+    setResetNonce((prev) => prev + 1);
+    setJustReset(true);
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#FAF9F6] text-[#1C1917]">
@@ -58,11 +75,20 @@ function DemoShell() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={demo.resetDemo}
+              onClick={handleReset}
               className="inline-flex items-center gap-1 rounded-md border border-[#F59E0B]/40 bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#92400E] transition-colors hover:bg-[#FEF3C7]"
             >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              Reset Demo Data
+              {justReset ? (
+                <>
+                  <Check className="h-3 w-3" aria-hidden="true" />
+                  Demo reset
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Reset Demo Data
+                </>
+              )}
             </button>
             <Link
               href="/"
@@ -120,9 +146,12 @@ function DemoShell() {
 
       <main className="flex-1">
         {demo.persona === "public" ? (
-          <DemoPublicView onSignIn={() => demo.setPersona("maya")} />
+          <DemoPublicView
+            key={`public-${resetNonce}`}
+            onSignIn={() => demo.setPersona("maya")}
+          />
         ) : (
-          <AuthenticatedWorkspace key={demo.persona} />
+          <AuthenticatedWorkspace key={`${demo.persona}-${resetNonce}`} />
         )}
       </main>
 

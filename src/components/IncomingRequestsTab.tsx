@@ -16,25 +16,36 @@ export function IncomingRequestsTab() {
   const markReturned = useAppMutation(api.loans.markReturned);
 
   const [filterMode, setFilterMode] = useState<"active" | "all">("active");
-  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [busyActions, setBusyActions] = useState<Map<string, string>>(
+    () => new Map()
+  );
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   async function runAction(
-    key: string,
+    loanId: string,
+    actionKind: "approve" | "decline" | "return",
     confirmationText: string,
     action: () => Promise<unknown>
   ) {
     setError(null);
     setStatusMessage(null);
-    setBusyKey(key);
+    setBusyActions((prev) => {
+      const next = new Map(prev);
+      next.set(loanId, actionKind);
+      return next;
+    });
     try {
       await action();
       setStatusMessage(confirmationText);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
-      setBusyKey(null);
+      setBusyActions((prev) => {
+        const next = new Map(prev);
+        next.delete(loanId);
+        return next;
+      });
     }
   }
 
@@ -103,7 +114,9 @@ export function IncomingRequestsTab() {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
+      {error && (
+        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      )}
 
       {visibleRequests === undefined ? (
         <div aria-label="Loading incoming requests" className="space-y-3">
@@ -139,10 +152,11 @@ export function IncomingRequestsTab() {
       ) : (
         <ul className="space-y-3">
           {visibleRequests.map((loan) => {
-            const approving = busyKey === `approve:${loan._id}`;
-            const declining = busyKey === `decline:${loan._id}`;
-            const returning = busyKey === `return:${loan._id}`;
-            const isBusy = approving || declining || returning;
+            const activeAction = busyActions.get(loan._id);
+            const approving = activeAction === "approve";
+            const declining = activeAction === "decline";
+            const returning = activeAction === "return";
+            const isBusy = Boolean(activeAction);
 
             return (
               <LoanCardShell
@@ -168,7 +182,8 @@ export function IncomingRequestsTab() {
                         disabled={isBusy}
                         onClick={() =>
                           void runAction(
-                            `approve:${loan._id}`,
+                            loan._id,
+                            "approve",
                             `Approved ${loan.borrowerDisplayName}'s request for "${loan.toolNameSnapshot}".`,
                             () =>
                               approveRequest({ loanId: loan._id as Id<"loans"> })
@@ -184,7 +199,8 @@ export function IncomingRequestsTab() {
                         disabled={isBusy}
                         onClick={() =>
                           void runAction(
-                            `decline:${loan._id}`,
+                            loan._id,
+                            "decline",
                             `Declined ${loan.borrowerDisplayName}'s request for "${loan.toolNameSnapshot}".`,
                             () =>
                               declineRequest({ loanId: loan._id as Id<"loans"> })
@@ -202,7 +218,8 @@ export function IncomingRequestsTab() {
                       disabled={isBusy}
                       onClick={() =>
                         void runAction(
-                          `return:${loan._id}`,
+                          loan._id,
+                          "return",
                           `Marked "${loan.toolNameSnapshot}" as returned.`,
                           () =>
                             markReturned({ loanId: loan._id as Id<"loans"> })

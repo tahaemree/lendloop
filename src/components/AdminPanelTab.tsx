@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
@@ -44,16 +44,18 @@ export function AdminPanelTab() {
   const removeTool = useAppMutation(api.tools.remove);
   const [failuresOnly, setFailuresOnly] = useState(false);
 
-  const [togglingUserId, setTogglingUserId] = useState<Id<"users"> | null>(
-    null
-  );
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [confirmRemoveToolId, setConfirmRemoveToolId] =
     useState<Id<"tools"> | null>(null);
-  const [removingToolId, setRemovingToolId] = useState<Id<"tools"> | null>(
-    null
-  );
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const cancelRemoveRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (confirmRemoveToolId) {
+      cancelRemoveRef.current?.focus();
+    }
+  }, [confirmRemoveToolId]);
 
   async function handleToggleTrusted(
     userId: Id<"users">,
@@ -62,7 +64,7 @@ export function AdminPanelTab() {
   ) {
     setError(null);
     setStatusMessage(null);
-    setTogglingUserId(userId);
+    setBusyIds((prev) => new Set(prev).add(userId));
     try {
       await setTrustedLender({ userId, isTrustedLender: nextValue });
       setStatusMessage(
@@ -73,14 +75,18 @@ export function AdminPanelTab() {
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
-      setTogglingUserId(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(userId);
+        return next;
+      });
     }
   }
 
   async function handleRemoveListing(toolId: Id<"tools">, toolName: string) {
     setError(null);
     setStatusMessage(null);
-    setRemovingToolId(toolId);
+    setBusyIds((prev) => new Set(prev).add(toolId));
     try {
       await removeTool({ toolId });
       setConfirmRemoveToolId(null);
@@ -88,7 +94,11 @@ export function AdminPanelTab() {
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
-      setRemovingToolId(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(toolId);
+        return next;
+      });
     }
   }
 
@@ -114,7 +124,9 @@ export function AdminPanelTab() {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
+      {error && (
+        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      )}
 
       {/* 1. Members & Trusted Lender Toggle */}
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
@@ -145,7 +157,7 @@ export function AdminPanelTab() {
               </thead>
               <tbody className="divide-y divide-[#E7E5E4]">
                 {users.map((user) => {
-                  const isBusy = togglingUserId === user._id;
+                  const isBusy = busyIds.has(user._id);
                   return (
                     <tr key={user._id}>
                       <td className="px-5 py-3 font-medium text-[#1C1917]">
@@ -233,7 +245,8 @@ export function AdminPanelTab() {
               <tbody className="divide-y divide-[#E7E5E4]">
                 {allTools.map((tool) => {
                   const isConfirming = confirmRemoveToolId === tool._id;
-                  const isRemoving = removingToolId === tool._id;
+                  const isRemoving = busyIds.has(tool._id);
+                  const hasActiveLoan = tool.activeApprovedRanges.length > 0;
 
                   return (
                     <tr key={tool._id}>
@@ -263,7 +276,9 @@ export function AdminPanelTab() {
                               {isRemoving ? "Removing..." : "Confirm"}
                             </button>
                             <button
+                              ref={cancelRemoveRef}
                               type="button"
+                              autoFocus
                               disabled={isRemoving}
                               onClick={() => setConfirmRemoveToolId(null)}
                               className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#1C1917]"
@@ -272,14 +287,30 @@ export function AdminPanelTab() {
                             </button>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemoveToolId(tool._id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Remove
-                          </button>
+                          <div className="inline-flex items-center gap-2">
+                            {hasActiveLoan && (
+                              <span className="text-xs text-[#57534E]">
+                                Active loan
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={hasActiveLoan}
+                              title={
+                                hasActiveLoan
+                                  ? "Active approved loan must finish before deleting"
+                                  : undefined
+                              }
+                              onClick={() => setConfirmRemoveToolId(tool._id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <Trash2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Remove
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>

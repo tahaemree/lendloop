@@ -177,6 +177,7 @@ if (
     server.close(() => {
       process.exit(0);
     });
+    server.closeIdleConnections?.();
   };
   process.on("SIGTERM", () => shutdown("SIGTERM"));
   process.on("SIGINT", () => shutdown("SIGINT"));

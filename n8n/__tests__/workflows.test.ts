@@ -39,7 +39,7 @@ type N8nBinaryEntry = {
 type N8nItem = {
   json: Record<string, unknown>;
   binary?: Record<string, N8nBinaryEntry>;
-  pairedItem?: { item: number };
+  pairedItem?: { item: number } | Array<{ item: number }>;
 };
 
 function loadWorkflow(filename: string): { raw: string; parsed: WorkflowJson } {
@@ -493,6 +493,59 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
         });
         expect(check).toEqual({ ok: true });
       }
+    });
+
+    it("correlates array-form pairedItem on partial failures and prevents missing-loanId key collisions", async () => {
+      const sanitizeItemErrorCode = getCodeNodeJs(workflow, "Sanitize Item Error");
+      const splitLoans: N8nItem[] = [
+        { json: { loanId: "loan_ok_0", toolName: "Drill", utcDay: "2026-12-01" } },
+        { json: { loanId: "loan_partial_1", toolName: "Saw", utcDay: "2026-12-01" } },
+      ];
+
+      // Loan 0 succeeded, only loan 1 failed -> arrives at idx=0 with array-form pairedItem: [{ item: 1 }]
+      const partialFail = await runCodeNode(
+        sanitizeItemErrorCode,
+        [
+          {
+            json: { error: { message: "502 Bad Gateway from sink" } },
+            pairedItem: [{ item: 1 }],
+          },
+        ],
+        { nodeOutputs: { "Split Overdue Loans": splitLoans } },
+      );
+
+      expect(partialFail).toHaveLength(1);
+      expect(partialFail[0].pairedItem).toEqual({ item: 1 });
+      const partialBody = JSON.parse(String(partialFail[0].json.bodyString)) as Record<
+        string,
+        string
+      >;
+      expect(partialBody.loanId).toBe("loan_partial_1");
+
+      // Also verify Prepare Write-Back Payload preserves sourceIdx from array-form pairedItem
+      const writeBackPartial = await runCodeNode(
+        prepareWriteBackCode,
+        [{ json: { ok: true }, pairedItem: [{ item: 1 }] }],
+        { nodeOutputs: { "Split Overdue Loans": splitLoans } },
+      );
+      expect(writeBackPartial).toHaveLength(1);
+      expect(writeBackPartial[0].pairedItem).toEqual({ item: 1 });
+      expect(writeBackPartial[0].json.loanId).toBe("loan_partial_1");
+
+      // Missing loanId at idx=0 from delivery vs writeback stages must not collide
+      const deliveryMissing = await runCodeNode(
+        sanitizeItemErrorCode,
+        [{ json: { error: { message: "Delivery failed" } } }],
+        { nodeOutputs: { "Split Overdue Loans": [] } },
+      );
+      const writebackMissing = await runCodeNode(
+        sanitizeItemErrorCode,
+        [{ json: { bodyString: "not-json", error: { message: "Writeback failed" } } }],
+        { nodeOutputs: { "Split Overdue Loans": [] } },
+      );
+      expect(deliveryMissing[0].json.idempotencyKey).not.toBe(
+        writebackMissing[0].json.idempotencyKey,
+      );
     });
 
     it("produces a GET signature accepted by Convex verifySignedRequest", async () => {

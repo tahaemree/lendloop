@@ -315,7 +315,13 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
           />
         </div>
 
-        {error && <ErrorBanner message={error} compact />}
+        {error && (
+          <ErrorBanner
+            message={error}
+            compact
+            onDismiss={() => setError(null)}
+          />
+        )}
 
         <div className="flex items-center justify-end gap-2 border-t border-[#E7E5E4] pt-4">
           <button

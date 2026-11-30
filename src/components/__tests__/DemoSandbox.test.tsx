@@ -113,14 +113,15 @@ describe("DemoSandbox", () => {
     expect(container.textContent).toContain("DeWalt 20V Cordless Hammer Drill");
     expect(container.textContent).toContain("Declined");
 
-    // Reset Demo Data restores the removed tool
+    // Reset Demo Data restores the removed tool and shows "Demo reset" feedback
     const resetBtn = Array.from(container.querySelectorAll("button")).find(
       (btn) => btn.textContent?.includes("Reset Demo Data")
     ) as HTMLButtonElement;
     await act(async () => {
       resetBtn.click();
     });
-    expect(container.textContent).toContain("Pending");
+    expect(container.textContent).toContain("Demo reset");
+    expect(container.textContent).toContain("All Tools");
 
     // Switch to Public signed-out persona
     const publicBtn = Array.from(container.querySelectorAll("button")).find(

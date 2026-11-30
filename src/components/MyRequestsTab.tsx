@@ -18,21 +18,25 @@ export function MyRequestsTab({ onBrowseTools }: MyRequestsTabProps) {
   const cancelRequest = useAppMutation(api.loans.cancelRequest);
 
   const [filterMode, setFilterMode] = useState<"active" | "all">("active");
-  const [cancellingId, setCancellingId] = useState<Id<"loans"> | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   async function handleCancel(loanId: Id<"loans">, toolName: string) {
     setError(null);
     setStatusMessage(null);
-    setCancellingId(loanId);
+    setBusyIds((prev) => new Set(prev).add(loanId));
     try {
       await cancelRequest({ loanId });
       setStatusMessage(`Cancelled your borrow request for "${toolName}".`);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
-      setCancellingId(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(loanId);
+        return next;
+      });
     }
   }
 
@@ -101,7 +105,9 @@ export function MyRequestsTab({ onBrowseTools }: MyRequestsTabProps) {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
+      {error && (
+        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+      )}
 
       {visibleRequests === undefined ? (
         <div aria-label="Loading your requests" className="space-y-3">
@@ -148,7 +154,7 @@ export function MyRequestsTab({ onBrowseTools }: MyRequestsTabProps) {
       ) : (
         <ul className="space-y-3">
           {visibleRequests.map((loan) => {
-            const isCancelling = cancellingId === loan._id;
+            const isCancelling = busyIds.has(loan._id);
 
             return (
               <LoanCardShell

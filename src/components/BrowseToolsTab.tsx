@@ -223,14 +223,21 @@ export function BrowseToolsTab({ onManageListings }: BrowseToolsTabProps) {
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-3">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
                   {tool.activeApprovedRanges.length > 0 ? (
-                    <span className="min-w-0 font-mono text-[11px] leading-4 tabular-nums text-[#57534E]">
-                      Booked {tool.activeApprovedRanges[0].startDate} →{" "}
-                      {tool.activeApprovedRanges[0].endDate}
-                      {tool.activeApprovedRanges.length > 1 &&
-                        ` (+${tool.activeApprovedRanges.length - 1} more)`}
-                    </span>
+                    <div className="min-w-0 font-mono text-[11px] leading-4 tabular-nums text-[#57534E]">
+                      <span>Booked </span>
+                      <span className="whitespace-nowrap">
+                        {tool.activeApprovedRanges[0].startDate} →{" "}
+                        {tool.activeApprovedRanges[0].endDate}
+                      </span>
+                      {tool.activeApprovedRanges.length > 1 && (
+                        <span className="whitespace-nowrap">
+                          {" "}
+                          (+{tool.activeApprovedRanges.length - 1} more)
+                        </span>
+                      )}
+                    </div>
                   ) : (
                     <span className="text-xs text-[#57534E]">
                       Open calendar
