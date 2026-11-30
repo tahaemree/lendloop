@@ -43,13 +43,15 @@ export function ModalDialog({
     document.body.style.overflow = "hidden";
 
     if (dialogRef.current) {
-      const initialFocusTarget =
-        dialogRef.current.querySelector<HTMLElement>("[data-autofocus]") ??
-        dialogRef.current.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (initialFocusTarget) {
-        initialFocusTarget.focus();
-      } else {
-        dialogRef.current.focus();
+      const explicitTarget = dialogRef.current.querySelector<HTMLElement>(
+        "[data-autofocus], [autofocus]"
+      );
+      if (explicitTarget) {
+        explicitTarget.focus();
+      } else if (!dialogRef.current.contains(document.activeElement)) {
+        const firstFocusable =
+          dialogRef.current.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+        (firstFocusable ?? dialogRef.current).focus();
       }
     }
 
@@ -64,7 +66,9 @@ export function ModalDialog({
       if (event.key === "Tab" && dialogRef.current) {
         const focusable = Array.from(
           dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+        ).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement
+        );
 
         if (focusable.length === 0) {
           event.preventDefault();

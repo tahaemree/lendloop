@@ -172,6 +172,10 @@ Open [http://localhost:3000](http://localhost:3000), sign in via Clerk so `users
   ```bash
   npx convex run users:promoteAdminByClerkId '{"clerkId":"user_yourClerkId"}'
   ```
+- **Optional — Seed Demo Neighborhood Data:**
+  ```bash
+  npx convex run seed:seedDemoNeighborhood
+  ```
 
 ### 7. Verify Notification Deliveries Locally
 - Trigger any loan action in LendLoop (create, approve, decline, return) or click **Test workflow** on **LendLoop Overdue Reminders** in n8n.
@@ -188,16 +192,21 @@ Open [http://localhost:3000](http://localhost:3000), sign in via Clerk so `users
 
 ## Verification & Tests
 
-Run the local quality checks and test suite without needing external Clerk, Convex, or n8n credentials:
+Run the local quality checks and test suite without needing external Clerk, Convex, or n8n credentials (also enforced automatically on `push` to `main` and `pull_request` via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
 
 ```bash
-# 1. ESLint across the repository
+# 1. Typecheck Next.js, tests, and Convex backend
+npx tsc --noEmit
+npx tsc --noEmit -p convex/tsconfig.json
+
+# 2. ESLint across the repository
 npm run lint
 
-# 2. Convex RBAC/domain/HMAC tests + React component tests (Vitest)
+# 3. Vitest suite: Convex RBAC/domain/HMAC tests, React component tests,
+#    and n8n workflow JSON cross-layer runtime contract tests (n8n/__tests__/workflows.test.ts)
 npm run test:once
 
-# 3. Production Next.js build verification
+# 4. Production Next.js build verification
 npm run build
 ```
 

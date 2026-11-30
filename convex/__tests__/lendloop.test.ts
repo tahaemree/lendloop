@@ -1282,4 +1282,104 @@ describe("LendLoop Convex backend", () => {
     );
     expect(tooLargeContentLengthRes.status).toBe(413);
   });
+
+  it("7. seedDemoNeighborhood is idempotent, populates listPublicAvailable safely, and surfaces overdue loan on today's UTC cycle", async () => {
+    const t = convexTest(schema, modules);
+    const today = getTodayUTC();
+    const secret = process.env.N8N_TO_CONVEX_HMAC_SECRET!;
+
+    const firstSeed = await t.mutation(internal.seed.seedDemoNeighborhood, {});
+    expect(firstSeed).toEqual({
+      seeded: true,
+      usersCreated: 3,
+      toolsCreated: 5,
+      loansCreated: 3,
+    });
+
+    // Re-running is an idempotent no-op and does not duplicate records
+    const secondSeed = await t.mutation(internal.seed.seedDemoNeighborhood, {});
+    expect(secondSeed).toEqual({
+      seeded: false,
+      reason: "already_seeded",
+    });
+
+    const counts = await t.run(async (ctx) => {
+      const [users, tools, loans, events] = await Promise.all([
+        ctx.db.query("users").collect(),
+        ctx.db.query("tools").collect(),
+        ctx.db.query("loans").collect(),
+        ctx.db.query("automationEvents").collect(),
+      ]);
+      return {
+        users: users.length,
+        tools: tools.length,
+        loans: loans.length,
+        events: events.length,
+        trustedCount: users.filter((u) => u.isTrustedLender).length,
+      };
+    });
+    expect(counts).toEqual({
+      users: 3,
+      tools: 5,
+      loans: 3,
+      events: 4,
+      trustedCount: 1,
+    });
+
+    // Public projection exposes strictly { _id, name, category } for the 4 available tools and hides the overdue drill
+    const publicTools = await t.query(api.tools.listPublicAvailable, {});
+    expect(publicTools).toHaveLength(4);
+    expect(
+      publicTools.some((tool) => tool.name === "DeWalt 20V Brushless Drill"),
+    ).toBe(false);
+    for (const item of publicTools) {
+      expect(Object.keys(item).sort()).toEqual(["_id", "category", "name"]);
+    }
+
+    // Overdue loan surfaces on today's UTC cycle via GET /api/n8n/overdue-loans
+    const getHeaders = await signHttpHeaders(
+      secret,
+      "GET",
+      "/api/n8n/overdue-loans",
+      "",
+    );
+    const digestRes = await t.fetch("/api/n8n/overdue-loans", {
+      method: "GET",
+      headers: getHeaders,
+    });
+    expect(digestRes.status).toBe(200);
+    const digest = await digestRes.json();
+    expect(digest.utcDay).toBe(today);
+    expect(digest.loans).toHaveLength(1);
+    expect(digest.loans[0]).toMatchObject({
+      toolName: "DeWalt 20V Brushless Drill",
+      daysOverdue: 2,
+      borrowerDisplayName: "Leo K.",
+      borrowerEmail: "leo.demo@lendloop.local",
+    });
+
+    // Recording today's reminder increments reminderCount from 1 -> 2 and excludes it from subsequent today's digest
+    const loanId = digest.loans[0].loanId as Id<"loans">;
+    const reminderBody = JSON.stringify({
+      loanId,
+      idempotencyKey: `overdue:${loanId}:${today}`,
+      summary: "Sent today's overdue reminder to Leo K.",
+    });
+    const postHeaders = await signHttpHeaders(
+      secret,
+      "POST",
+      "/api/n8n/overdue-reminders",
+      reminderBody,
+    );
+    const reminderRes = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...postHeaders },
+      body: reminderBody,
+    });
+    expect(reminderRes.status).toBe(200);
+    expect(await reminderRes.json()).toEqual({ ok: true, deduplicated: false });
+
+    const updatedLoan = await t.run(async (ctx) => ctx.db.get(loanId));
+    expect(updatedLoan?.reminderCount).toBe(2);
+  });
 });

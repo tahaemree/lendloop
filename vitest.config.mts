@@ -22,6 +22,13 @@ export default defineConfig({
           include: ["src/**/*.test.tsx", "src/**/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "n8n",
+          environment: "node",
+          include: ["n8n/**/*.test.ts"],
+        },
+      },
     ],
   },
 });
