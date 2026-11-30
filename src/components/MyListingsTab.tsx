@@ -1,0 +1,214 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { AlertCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { api, type Id } from "../lib/convex";
+import { extractErrorMessage } from "../lib/constants";
+import {
+  AvailabilityBadge,
+  CategoryBadge,
+  ConditionBadge,
+} from "./StatusBadges";
+import { ToolFormModal, type EditableTool } from "./ToolFormModal";
+
+export function MyListingsTab() {
+  const listings = useQuery(api.tools.listMine, {});
+  const removeTool = useMutation(api.tools.remove);
+
+  const [isCreating, setIsCreating] = useState(false);
+  const [editingTool, setEditingTool] = useState<EditableTool | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<Id<"tools"> | null>(
+    null
+  );
+  const [deletingId, setDeletingId] = useState<Id<"tools"> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleConfirmDelete(toolId: Id<"tools">) {
+    setError(null);
+    setDeletingId(toolId);
+    try {
+      await removeTool({ toolId });
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  return (
+    <section aria-labelledby="my-listings-heading" className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2
+            id="my-listings-heading"
+            className="text-base font-semibold text-[#1C1917]"
+          >
+            Tools you share with neighbors
+          </h2>
+          <p className="text-sm text-[#57534E]">
+            Keep condition notes and descriptions current so pickups go
+            smoothly.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsCreating(true)}
+          className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] sm:self-auto"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          List a Tool
+        </button>
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {listings === undefined ? (
+        <div
+          aria-label="Loading your listings"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+        >
+          {[0, 1].map((slot) => (
+            <div
+              key={slot}
+              className="h-44 animate-pulse rounded-xl border border-[#E7E5E4] bg-[#FFFFFF] p-5"
+            />
+          ))}
+        </div>
+      ) : listings.length === 0 ? (
+        <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF] p-10 text-center">
+          <p className="text-sm font-semibold text-[#1C1917]">
+            You haven&apos;t listed any tools yet
+          </p>
+          <p className="mt-1 text-sm text-[#57534E]">
+            Add a drill, garden trimmer, or camping lantern to share with your
+            block.
+          </p>
+          <button
+            type="button"
+            onClick={() => setIsCreating(true)}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            List your first tool
+          </button>
+        </div>
+      ) : (
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {listings.map((tool) => {
+            const isConfirming = confirmDeleteId === tool._id;
+            const isDeleting = deletingId === tool._id;
+
+            return (
+              <li
+                key={tool._id}
+                className="flex flex-col justify-between rounded-xl border border-[#E7E5E4] bg-[#FFFFFF] p-5"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-base font-semibold text-[#1C1917]">
+                      {tool.name}
+                    </h3>
+                    <AvailabilityBadge
+                      isAvailableToday={tool.isAvailableToday}
+                    />
+                  </div>
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    <CategoryBadge category={tool.category} />
+                    <ConditionBadge condition={tool.condition} />
+                  </div>
+
+                  <p className="mt-3 text-sm leading-6 text-[#57534E]">
+                    {tool.description}
+                  </p>
+                </div>
+
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] pt-4">
+                  <div className="flex items-center gap-3 font-mono text-xs tabular-nums text-[#57534E]">
+                    <span>{tool.pendingCount} pending</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{tool.approvedCount} active loans</span>
+                  </div>
+
+                  {isConfirming ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleConfirmDelete(tool._id)}
+                        disabled={isDeleting}
+                        className="rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50"
+                      >
+                        {isDeleting ? "Removing..." : "Confirm delete"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        disabled={isDeleting}
+                        className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF9F6]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTool({
+                            _id: tool._id,
+                            name: tool.name,
+                            category: tool.category,
+                            condition: tool.condition,
+                            description: tool.description,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(tool._id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {isCreating && (
+        <ToolFormModal
+          onClose={() => setIsCreating(false)}
+          onSaved={() => setIsCreating(false)}
+        />
+      )}
+
+      {editingTool && (
+        <ToolFormModal
+          initialTool={editingTool}
+          onClose={() => setEditingTool(null)}
+          onSaved={() => setEditingTool(null)}
+        />
+      )}
+    </section>
+  );
+}

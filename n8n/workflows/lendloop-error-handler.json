@@ -1,0 +1,135 @@
+{
+  "name": "LendLoop Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c1d2e3f4-3001-4000-8000-000000000001",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const sanitizeText = (value, fallback, maxLen = 200) => {\n  if (typeof value !== 'string' || !value.trim()) return fallback;\n  const cleaned = value\n    .replace(/Bearer\\s+[A-Za-z0-9._~+\\/=-]+/gi, 'Bearer [REDACTED]')\n    .replace(/X-LendLoop-(?:Signature|Timestamp)\\s*[:=]\\s*[^\\s,;]+/gi, 'X-LendLoop-[REDACTED]')\n    .replace(/(authorization|cookie|set-cookie|x-api-key|token|secret|password|hmac|signature)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[REDACTED]')\n    .replace(/\\b[0-9a-f]{64}\\b/gi, '[HEX64_REDACTED]')\n    .replace(/\\s+/g, ' ')\n    .trim();\n  return (cleaned || fallback).slice(0, maxLen);\n};\n\nconst items = $input.all();\nconst ts = String(Math.floor(Date.now() / 1000));\nconst out = [];\n\nfor (const item of items) {\n  const data = item.json || {};\n  const workflowName = sanitizeText(data.workflow?.name, 'Unknown Workflow', 80);\n  const executionId = sanitizeText(String(data.execution?.id ?? ''), 'unknown', 64);\n  const lastNodeExecuted = sanitizeText(data.execution?.lastNodeExecuted, 'Unknown Node', 80);\n  const rawErr =\n    data.execution?.error?.message ||\n    data.execution?.error?.description ||\n    data.error?.message ||\n    'Workflow execution failed';\n  const errorMessage = sanitizeText(String(rawErr), 'Workflow execution failed', 200);\n  const summary = sanitizeText(\n    `n8n error in ${workflowName} (${lastNodeExecuted})`,\n    'n8n automation error',\n    200,\n  );\n\n  const bodyObj = {\n    workflowName,\n    executionId,\n    lastNodeExecuted,\n    errorMessage,\n    summary,\n    errorDetail: errorMessage,\n    idempotencyKey: `automation_failed:${workflowName}:${executionId}`,\n  };\n  const bodyString = JSON.stringify(bodyObj);\n  const canonicalString = `${ts}.POST./api/n8n/automation-error.${bodyString}`;\n\n  out.push({\n    json: {\n      ts,\n      bodyString,\n      canonicalString,\n    },\n  });\n}\n\nreturn out;"
+      },
+      "id": "c1d2e3f4-3001-4000-8000-000000000002",
+      "name": "Sanitize Error Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.canonicalString }}",
+        "dataPropertyName": "signature",
+        "encoding": "hex"
+      },
+      "id": "c1d2e3f4-3001-4000-8000-000000000003",
+      "name": "Sign Error Report",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "credentials": {
+        "crypto": {
+          "id": "LendLoop-Outbound-HMAC",
+          "name": "LendLoop Outbound HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.LENDLOOP_CONVEX_SITE_URL || '').replace(/\\/$/, '') }}/api/n8n/automation-error",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-LendLoop-Timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "X-LendLoop-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.bodyString }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "c1d2e3f4-3001-4000-8000-000000000004",
+      "name": "Report Error to Convex",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Sanitize Error Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitize Error Payload": {
+      "main": [
+        [
+          {
+            "node": "Sign Error Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Error Report": {
+      "main": [
+        [
+          {
+            "node": "Report Error to Convex",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  },
+  "tags": []
+}

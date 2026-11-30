@@ -1,0 +1,289 @@
+{
+  "name": "LendLoop Loan Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        200,
+        300
+      ],
+      "webhookId": "b5c1a3f2-7d48-4e92-9f41-1b2c3d4e5f01"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\nconst out = [];\nconst nowSec = Math.floor(Date.now() / 1000);\n\nfor (let idx = 0; idx < items.length; idx++) {\n  const item = items[idx];\n  const headers = item.json?.headers || {};\n  const getHeader = (name) => {\n    const target = name.toLowerCase();\n    for (const key of Object.keys(headers)) {\n      if (key.toLowerCase() === target) {\n        const val = headers[key];\n        return Array.isArray(val) ? String(val[0] ?? '') : String(val ?? '');\n      }\n    }\n    return '';\n  };\n\n  const timestamp = getHeader('x-lendloop-timestamp').trim();\n  const incomingSignature = getHeader('x-lendloop-signature').trim().toLowerCase();\n\n  let rawBody = '';\n  if (item.binary?.data) {\n    try {\n      const buf = await this.helpers.getBinaryDataBuffer(idx, 'data');\n      rawBody = buf.toString('utf8');\n    } catch {\n      if (typeof item.binary.data.data === 'string') {\n        rawBody = Buffer.from(item.binary.data.data, 'base64').toString('utf8');\n      }\n    }\n  }\n  if (!rawBody) {\n    if (typeof item.json?.rawBody === 'string') {\n      rawBody = item.json.rawBody;\n    } else {\n      rawBody = JSON.stringify(item.json?.body ?? item.json ?? {});\n    }\n  }\n\n  const tsValidFormat = /^\\d+$/.test(timestamp);\n  const tsSec = tsValidFormat ? Number(timestamp) : NaN;\n  const withinReplayWindow =\n    tsValidFormat &&\n    Number.isSafeInteger(tsSec) &&\n    Math.abs(nowSec - tsSec) <= 300;\n\n  let parsedBody = null;\n  let jsonValid = false;\n  try {\n    parsedBody = JSON.parse(rawBody);\n    jsonValid = typeof parsedBody === 'object' && parsedBody !== null;\n  } catch {\n    jsonValid = false;\n  }\n\n  const canonicalString = `${timestamp}.POST./webhook/lendloop-loan-events.${rawBody}`;\n\n  let failureReason = '';\n  if (!timestamp || !incomingSignature) {\n    failureReason = 'missing_headers';\n  } else if (!withinReplayWindow) {\n    failureReason = 'timestamp_out_of_window';\n  } else if (!jsonValid) {\n    failureReason = 'invalid_json';\n  }\n\n  out.push({\n    json: {\n      precheckValid: Boolean(timestamp && incomingSignature && withinReplayWindow && jsonValid),\n      failureReason,\n      timestamp,\n      incomingSignature,\n      canonicalString,\n      payload: parsedBody,\n    },\n    pairedItem: { item: idx },\n  });\n}\n\nreturn out;"
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000002",
+      "name": "Prepare Verification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "binaryData": false,
+        "type": "SHA256",
+        "value": "={{ $json.canonicalString }}",
+        "dataPropertyName": "expectedSignature",
+        "encoding": "hex"
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000003",
+      "name": "Compute Inbound HMAC",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "credentials": {
+        "crypto": {
+          "id": "LendLoop-Inbound-HMAC",
+          "name": "LendLoop Inbound HMAC"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const hexToBytes32 = (hex) => {\n  if (typeof hex !== 'string') return null;\n  const norm = hex.trim().toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(norm)) return null;\n  const bytes = new Uint8Array(32);\n  for (let i = 0; i < 32; i++) {\n    bytes[i] = Number.parseInt(norm.slice(i * 2, i * 2 + 2), 16);\n  }\n  return bytes;\n};\n\nconst constantTimeEqualHex = (a, b) => {\n  const bytesA = hexToBytes32(a);\n  const bytesB = hexToBytes32(b);\n  if (!bytesA || !bytesB) return false;\n  let diff = 0;\n  for (let i = 0; i < 32; i++) {\n    diff |= bytesA[i] ^ bytesB[i];\n  }\n  return diff === 0;\n};\n\nreturn $input.all().map((item, idx) => {\n  const precheckValid = item.json?.precheckValid === true;\n  const expectedSignature = String(item.json?.expectedSignature ?? '');\n  const incomingSignature = String(item.json?.incomingSignature ?? '');\n  const signatureMatches = constantTimeEqualHex(expectedSignature, incomingSignature);\n  const isAuthorized = precheckValid && signatureMatches;\n\n  return {\n    json: {\n      isAuthorized,\n      reason: !precheckValid\n        ? (item.json?.failureReason || 'precheck_failed')\n        : !signatureMatches\n          ? 'invalid_signature'\n          : 'ok',\n      payload: isAuthorized ? item.json?.payload : null,\n    },\n    pairedItem: { item: idx },\n  };\n});"
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000004",
+      "name": "Verify Signature Constant-Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "auth-check-1",
+              "leftValue": "={{ $json.isAuthorized }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000005",
+      "name": "Is Authorized?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"Unauthorized\", \"reason\": $json.reason } }}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000006",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1420,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all();\n\nreturn items.map((item, idx) => {\n  const p = item.json?.payload || {};\n  const eventId = String(p.eventId || '');\n  const idempotencyKey = String(p.idempotencyKey || '');\n  const eventType = String(p.eventType || '');\n  const loanId = String(p.loanId || '');\n  const toolName = String(p.toolName || 'Tool');\n  const startDate = String(p.startDate || '');\n  const endDate = String(p.endDate || '');\n  const recipientRole = String(p.recipientRole || 'borrower');\n  const recipientDisplayName = String(p.recipientDisplayName || 'Neighbor');\n  const recipientEmail = p.recipientEmail ?? null;\n  const actorDisplayName = String(p.actorDisplayName || 'Neighbor');\n\n  let subject = `LendLoop update: ${toolName}`;\n  let message = `${actorDisplayName} updated loan activity for ${toolName} (${startDate} to ${endDate}).`;\n\n  if (eventType === 'request_created') {\n    subject = `New borrow request: ${toolName}`;\n    message = `Hi ${recipientDisplayName}, ${actorDisplayName} requested to borrow ${toolName} from ${startDate} to ${endDate}.`;\n  } else if (eventType === 'request_approved') {\n    subject = `Borrow request approved: ${toolName}`;\n    message = `Hi ${recipientDisplayName}, ${actorDisplayName} approved your borrow request for ${toolName} (${startDate} to ${endDate}).`;\n  } else if (eventType === 'request_declined') {\n    subject = `Borrow request declined: ${toolName}`;\n    message = `Hi ${recipientDisplayName}, ${actorDisplayName} declined your borrow request for ${toolName} (${startDate} to ${endDate}).`;\n  } else if (eventType === 'loan_returned') {\n    subject = `Tool returned: ${toolName}`;\n    message = `Hi ${recipientDisplayName}, ${actorDisplayName} marked ${toolName} (${startDate} to ${endDate}) as returned.`;\n  }\n\n  return {\n    json: {\n      eventId,\n      idempotencyKey,\n      eventType,\n      loanId,\n      toolName,\n      startDate,\n      endDate,\n      recipientRole,\n      recipientDisplayName,\n      recipientEmail,\n      actorDisplayName,\n      subject,\n      message,\n      channel: 'notification',\n    },\n    pairedItem: { item: idx },\n  };\n});"
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000007",
+      "name": "Format Minimal Notification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.LENDLOOP_NOTIFICATION_SINK_URL }}",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000008",
+      "name": "Send Notification",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1660,
+        180
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"status\": \"delivered\", \"eventId\": $('Format Minimal Notification').first().json.eventId } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000009",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1900,
+        180
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Verification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Verification": {
+      "main": [
+        [
+          {
+            "node": "Compute Inbound HMAC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Inbound HMAC": {
+      "main": [
+        [
+          {
+            "node": "Verify Signature Constant-Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Signature Constant-Time": {
+      "main": [
+        [
+          {
+            "node": "Is Authorized?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Authorized?": {
+      "main": [
+        [
+          {
+            "node": "Format Minimal Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Minimal Notification": {
+      "main": [
+        [
+          {
+            "node": "Send Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "errorWorkflow": "LendLoop Error Handler"
+  },
+  "tags": []
+}

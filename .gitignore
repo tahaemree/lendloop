@@ -16,8 +16,6 @@
 # next.js
 /.next/
 /out/
-
-# production
 /build
 
 # misc
@@ -30,8 +28,13 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (keep .env.example committed; never commit real secrets)
 .env*
+!.env.example
+
+# convex & n8n local state
+.convex/
+n8n_data/
 
 # vercel
 .vercel

@@ -1,0 +1,34 @@
+services:
+  notification-sink:
+    build:
+      context: ./n8n/notification-sink
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    environment:
+      PORT: "4000"
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: UTC
+      TZ: UTC
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:-lendloop-local-dev-encryption-key-change-me}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      LENDLOOP_CONVEX_SITE_URL: ${LENDLOOP_CONVEX_SITE_URL:-}
+      LENDLOOP_NOTIFICATION_SINK_URL: ${LENDLOOP_NOTIFICATION_SINK_URL:-http://notification-sink:4000/notify}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/home/node/lendloop-workflows:ro
+    depends_on:
+      - notification-sink
+
+volumes:
+  n8n_data:
