@@ -156,3 +156,26 @@ export const promoteAdminByClerkId = internalMutation({
     return user._id;
   },
 });
+
+export const demoteAdminByClerkId = internalMutation({
+  args: { clerkId: v.string() },
+  handler: async (ctx, args) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_clerk_id", (q) => q.eq("clerkId", args.clerkId))
+      .unique();
+
+    if (!user) {
+      throw new ConvexError({
+        code: "NOT_FOUND",
+        message: "User not found for clerkId.",
+      });
+    }
+
+    await ctx.db.patch(user._id, {
+      role: "user",
+      updatedAt: Date.now(),
+    });
+    return user._id;
+  },
+});

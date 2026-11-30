@@ -1,6 +1,6 @@
 const CLERK_PLACEHOLDER_PATTERN =
   /replace_me|placeholder|your[-_]|changeme|\.\.\.|^<.*>$/i;
-const CLERK_KEY_PATTERN = /^(pk|sk)_(test|live)_[A-Za-z0-9_=-]{8,}$/;
+const CLERK_KEY_PATTERN = /^(pk|sk)_(test|live)_[A-Za-z0-9+/=_$-]{8,}$/;
 
 const CONVEX_PLACEHOLDER_PATTERN =
   /your-deployment|replace_me|placeholder|\.\.\.|^<.*>$/i;

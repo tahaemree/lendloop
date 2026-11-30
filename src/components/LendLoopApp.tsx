@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import Link from "next/link";
 import { Show, SignOutButton } from "@clerk/nextjs";
 import { AuthLoading, Authenticated, Unauthenticated } from "convex/react";
 import { AlertTriangle } from "lucide-react";
@@ -110,6 +111,22 @@ export function LendLoopApp() {
           </Show>
         </Suspense>
       </main>
+
+      <footer className="border-t border-[#E7E5E4] bg-[#FFFFFF]">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-[#57534E] sm:px-6">
+          <span>LendLoop · Neighborhood Tool Library</span>
+          <Suspense fallback={null}>
+            <Show when="signed-out">
+              <Link
+                href="/demo"
+                className="font-medium text-[#1C1917] underline underline-offset-4 hover:text-[#C2410C]"
+              >
+                Explore Interactive UI Demo →
+              </Link>
+            </Show>
+          </Suspense>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -161,7 +161,7 @@ export const recordAutomationError = internalMutation({
     const now = Date.now();
     const idempotencyKey =
       args.idempotencyKey?.trim() ||
-      `automation_failed:${now}:${crypto.randomUUID()}`;
+      `automation_failed:${args.loanId ?? "none"}:${sanitizeLogText(args.summary, "error")}`;
 
     const existingEvent = await ctx.db
       .query("automationEvents")

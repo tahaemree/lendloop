@@ -1031,7 +1031,7 @@ describe("LendLoop Convex backend", () => {
       body: errPayload,
     });
     expect(errRes.status).toBe(200);
-    expect(await errRes.json()).toEqual({ ok: true });
+    expect(await errRes.json()).toEqual({ ok: true, deduplicated: false });
 
     const adminEvents = await admin.query(api.admin.listAutomationEvents, {
       limit: 20,
@@ -1381,5 +1381,146 @@ describe("LendLoop Convex backend", () => {
 
     const updatedLoan = await t.run(async (ctx) => ctx.db.get(loanId));
     expect(updatedLoan?.reminderCount).toBe(2);
+  });
+
+  it("8. Deterministic replay deduplication without idempotencyKey, hasOverdueLoan on listBrowse, webhook occurredAt, and demoteAdminByClerkId", async () => {
+    const t = convexTest(schema, modules);
+    const { alice, bob, admin, aliceId, bobId } = await setupUsers(t);
+    const today = getTodayUTC();
+    const secret = process.env.N8N_TO_CONVEX_HMAC_SECRET!;
+
+    // (a) POST /api/n8n/automation-error replay without idempotencyKey is deduplicated
+    const noKeyPayload = JSON.stringify({
+      summary: "n8n workflow timeout",
+      errorDetail: "Upstream mailer timed out",
+    });
+    const signedNoKeyHeaders = await signHttpHeaders(
+      secret,
+      "POST",
+      "/api/n8n/automation-error",
+      noKeyPayload,
+    );
+
+    const firstReplayRes = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...signedNoKeyHeaders },
+      body: noKeyPayload,
+    });
+    expect(firstReplayRes.status).toBe(200);
+    expect(await firstReplayRes.json()).toEqual({
+      ok: true,
+      deduplicated: false,
+    });
+
+    const secondReplayRes = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...signedNoKeyHeaders },
+      body: noKeyPayload,
+    });
+    expect(secondReplayRes.status).toBe(200);
+    expect(await secondReplayRes.json()).toEqual({
+      ok: true,
+      deduplicated: true,
+    });
+
+    const errorEvents = await t.run(async (ctx) =>
+      ctx.db
+        .query("automationEvents")
+        .withIndex("by_created")
+        .collect(),
+    );
+    const matchingTimeouts = errorEvents.filter(
+      (e) => e.summary === "n8n workflow timeout",
+    );
+    expect(matchingTimeouts).toHaveLength(1);
+
+    // (b) listBrowse sets hasOverdueLoan: true on past-due approved loans while listPublicAvailable stays minimal
+    const overdueToolId = await alice.mutation(api.tools.create, {
+      name: "Rotary Hammer",
+      category: "power_tools",
+      condition: "good",
+      description: "SDS-Plus rotary hammer drill",
+    });
+    const cleanToolId = await alice.mutation(api.tools.create, {
+      name: "Camp Chair",
+      category: "camping",
+      condition: "like_new",
+      description: "Folding camp chair with cup holder",
+    });
+
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("loans", {
+        toolId: overdueToolId,
+        toolNameSnapshot: "Rotary Hammer",
+        ownerId: aliceId,
+        borrowerId: bobId,
+        startDate: addDaysUTC(today, -4),
+        endDate: addDaysUTC(today, -1),
+        status: "approved",
+        reminderCount: 0,
+        approvedAt: now - 4 * 86_400_000,
+        createdAt: now - 4 * 86_400_000,
+        updatedAt: now - 4 * 86_400_000,
+      });
+    });
+
+    const browseItems = await bob.query(api.tools.listBrowse, {});
+    const overdueItem = browseItems.find((item) => item._id === overdueToolId);
+    const cleanItem = browseItems.find((item) => item._id === cleanToolId);
+    expect(overdueItem?.isAvailableToday).toBe(false);
+    expect(overdueItem?.hasOverdueLoan).toBe(true);
+    expect(cleanItem?.isAvailableToday).toBe(true);
+    expect(cleanItem?.hasOverdueLoan).toBe(false);
+
+    const publicItems = await t.query(api.tools.listPublicAvailable, {});
+    expect(publicItems.some((item) => item._id === overdueToolId)).toBe(false);
+    const publicClean = publicItems.find((item) => item._id === cleanToolId);
+    expect(publicClean).toBeDefined();
+    expect(Object.keys(publicClean!).sort()).toEqual([
+      "_id",
+      "category",
+      "name",
+    ]);
+
+    // (c) webhook payload includes monotonic occurredAt
+    const webhookSecret = "convex-to-n8n-occurred-at-secret";
+    process.env.N8N_LOAN_WEBHOOK_URL = "https://n8n.example.com/webhook/lendloop";
+    process.env.CONVEX_TO_N8N_HMAC_SECRET = webhookSecret;
+    let observedOccurredAt: number | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as {
+          occurredAt?: number;
+        };
+        observedOccurredAt = parsed.occurredAt;
+        return new Response("{}", { status: 200 });
+      }),
+    );
+
+    await bob.mutation(api.loans.requestBorrow, {
+      toolId: cleanToolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 1),
+    });
+    await t.finishAllScheduledFunctions(() => {});
+    expect(typeof observedOccurredAt).toBe("number");
+    expect(observedOccurredAt!).toBeGreaterThan(0);
+
+    // (d) demoteAdminByClerkId sets role back to "user" and revokes admin access
+    await t.mutation(internal.users.promoteAdminByClerkId, {
+      clerkId: "clerk_bob",
+    });
+    expect((await bob.query(api.users.me, {}))?.role).toBe("admin");
+
+    await t.mutation(internal.users.demoteAdminByClerkId, {
+      clerkId: "clerk_bob",
+    });
+    expect((await bob.query(api.users.me, {}))?.role).toBe("user");
+    await expect(bob.query(api.admin.listUsers, {})).rejects.toThrow();
+
+    // Also verify existing admin remains unaffected
+    expect((await admin.query(api.users.me, {}))?.role).toBe("admin");
   });
 });

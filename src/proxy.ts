@@ -1,4 +1,4 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import {
   NextResponse,
   type NextFetchEvent,
@@ -10,7 +10,19 @@ const hasClerkEnv =
   isConfiguredClerkKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) &&
   isConfiguredClerkKey(process.env.CLERK_SECRET_KEY);
 
-const clerkProxy = clerkMiddleware();
+const isPublicRoute = createRouteMatcher([
+  "/",
+  "/demo(.*)",
+  "/sign-in(.*)",
+  "/sign-up(.*)",
+]);
+
+const clerkProxy = clerkMiddleware((_auth, req) => {
+  if (isPublicRoute(req)) {
+    return NextResponse.next();
+  }
+  return NextResponse.next();
+});
 
 export default function proxy(request: NextRequest, event: NextFetchEvent) {
   if (!hasClerkEnv) {

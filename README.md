@@ -1,6 +1,36 @@
 # LendLoop
 
-LendLoop is a neighborhood tool and equipment lending hub built with **Next.js (App Router)**, **Clerk**, **Convex**, and **n8n**. Neighbors can list tools, browse available equipment, request date-bounded loans, approve or decline incoming requests, and track active/overdue loans—while n8n handles event-driven loan notifications and scheduled daily overdue reminders over a mutually authenticated HMAC-SHA256 bridge.
+[![CI](https://img.shields.io/badge/CI-Typecheck%20%7C%20Lint%20%7C%20HMAC%20%7C%20Vitest%20%7C%20Build-16a34a)](.github/workflows/ci.yml)
+
+LendLoop is a neighborhood tool and equipment lending hub built with **Next.js 16 (App Router)**, **Clerk**, **Convex**, and **n8n**. Neighbors list tools, browse live availability, submit date-bounded borrow requests, approve or decline handoffs, and track overdue items—while n8n handles event-driven loan notifications and scheduled daily overdue reminders over a mutually authenticated HMAC-SHA256 bridge.
+
+---
+
+## Quick Verify (30 Seconds, No External Keys Needed)
+
+You can inspect the UI, verify the bidirectional HMAC contract, and run the full test suite locally without Clerk, Convex, or paid email API keys:
+
+```bash
+npm install
+npm run verify:hmac   # Verifies real n8n workflow JS against canonical HMAC-SHA256 signing
+npm run test:once     # Runs Convex RBAC/HMAC, React UI, n8n workflow, and HTTP sink tests
+npm run lint          # ESLint across Next.js, TypeScript, Convex, and scripts
+```
+
+- **Interactive Local UI Preview (`/demo`):** Run `npm run dev` and open [http://localhost:3000/demo](http://localhost:3000/demo) to explore the catalog, borrow request flow, owner approvals, and admin automation views immediately using seeded local state—no `.env.local` required.
+- **Local Notification Sink:** Run `docker compose up -d`, then `npm run verify:hmac -- --post-sink` and open [http://127.0.0.1:4000/notifications](http://127.0.0.1:4000/notifications) to inspect masked delivery summaries.
+
+---
+
+## Screenshots / Visual Walkthrough
+
+| Public Catalog (`/`) | Browse & Filter Tools |
+| --- | --- |
+| ![Public Catalog](docs/screenshots/public-catalog.png) | ![Browse Tools](docs/screenshots/browse-tools.png) |
+
+| Borrow Request Modal | Admin & Automation Ledger |
+| --- | --- |
+| ![Borrow Modal](docs/screenshots/borrow-modal.png) | ![Admin Automation](docs/screenshots/admin-automation.png) |
 
 ---
 
@@ -25,10 +55,40 @@ flowchart LR
     W3 -->|"4. Signed POST /api/n8n/automation-error<br/>(Sanitized <= 200 chars)"| V
 ```
 
-### Key Boundaries
-- **Public vs. Authenticated Convex Queries:** Unauthenticated visitors on `/` only receive a minimal projection (`{ _id, name, category }`) of tools available today (`tools:listPublicAvailable`). Owner identities, borrower identities, notes, and loan histories are never exposed without an authenticated Clerk JWT validated in Convex.
-- **Role-Based Access Control (RBAC):** Enforced server-side inside Convex functions (`user`, `isTrustedLender`, `admin`), never by client UI state alone.
-- **Bidirectional Automation Bridge:** Convex and n8n authenticate every request in both directions using **direction-scoped HMAC-SHA256 secrets**, canonical request signing, and a strict **300-second replay window**.
+---
+
+## Engineering Trade-offs & Decisions
+
+- **`YYYY-MM-DD` UTC date strings + transactional approval re-checks:** Neighborhood tool loans are whole-day bookings. Storing canonical `YYYY-MM-DD` UTC strings avoids local-DST off-by-one bugs during overdue comparisons (`endDate < todayUTC`), while `loans:approve` re-checks overlapping `approved` date ranges inside the Convex mutation transaction to prevent concurrent double-booking.
+- **`automationEvents` outbox + `overdue:${loanId}:${utcDay}` idempotency:** Mutations write an `automationEvents` record and schedule an async Convex action (`ctx.scheduler.runAfter(0, ...)`) instead of blocking database commits on external HTTP calls. Scheduled overdue reminders write back with deterministic `overdue:${loanId}:${utcDay}` keys so retries never double-notify or double-increment `reminderCount`.
+- **Bounded `.take(200)` / `.take(500)` queries over premature cursor pagination:** At neighborhood/community scale, bounded indexed reads keep latency predictable and reactive UI state simple without cursor invalidation bugs; switching any list query to Convex `paginationOptsValidator` later is localized to one function.
+- **Real n8n runtime edge cases solved in the exported JSONs:**
+  - **Filesystem vs. memory binary mode (`rawBody`):** `Prepare Verification` reads raw webhook bytes via `await this.helpers.getBinaryDataBuffer(idx, 'data')` (with inline base64 and `rawBody` fallbacks) so HMAC verification over exact bytes holds regardless of `N8N_DEFAULT_BINARY_DATA_MODE`.
+  - **Paired-item safety across HTTP Request nodes:** Downstream HTTP Request nodes overwrite `$json`; `Respond 200 OK` uses `$('Format Minimal Notification').first().json.eventId`, and Code nodes emit explicit `pairedItem` mappings.
+  - **Partial-batch isolation (`continueErrorOutput`):** `Send Overdue Reminder` and `Record Overdue Reminder` use `onError: "continueErrorOutput"` with an isolated error branch (`[]`) so a transient failure on loan #5 never aborts write-back for loans #1–4 that already delivered.
+
+---
+
+## PII & Data-Boundary Matrix
+
+| Boundary | Exposed Fields | Stripped / Protected | Replay / Auth Guard | HIPAA / Healthcare Adaptation |
+| --- | --- | --- | --- | --- |
+| **Public `/` (`listPublicAvailable`)** | `{ _id, name, category }` for tools available today | Owner/borrower IDs, names, emails, descriptions, notes, loan history | Unauthenticated read-only projection | Expose only de-identified equipment/slot SKU & availability status; zero patient or clinician identifiers |
+| **Authenticated Convex (`src/` <-> `convex/`)** | Tool catalog, owner/borrower `displayName`, loan dates, user's own loans, admin audit ledger | Unrelated users' emails, Clerk internal metadata | Verified Clerk OIDC JWT (`convex` preset) + server-side RBAC (`user`, `isTrustedLender`, `admin`) | Enforce tenant/facility scoping, session timeouts, and BAA-covered identity/database providers |
+| **Convex -> n8n (`POST /webhook/lendloop-loan-events`)** | `eventId`, `idempotencyKey`, `eventType`, `loanId`, `toolName`, dates, recipient role/name/email, `actorDisplayName` | Clerk IDs, free-text borrower notes, unrelated user records | `CONVEX_TO_N8N_HMAC_SECRET` + `<= 300s` replay window + constant-time XOR | Replace `recipientEmail`/`actorDisplayName` with opaque recipient tokens; resolve contact channels only inside a BAA-covered delivery service |
+| **n8n Error Handler -> Convex (`POST /api/n8n/automation-error`)** | `workflowName`, `executionId`, sanitized `summary` & `errorDetail` (`<= 200` chars), `idempotencyKey` | `Bearer` tokens, `X-LendLoop-*` headers, `token`/`secret`/`password` pairs, 64-char hex digests | `N8N_TO_CONVEX_HMAC_SECRET` + server-side `sanitizeLogText` | Never include payload bodies, free-text clinical notes, or patient identifiers in error strings; enforce encrypted log retention + TTL |
+| **Local Notification Sink (`POST /notify`, `GET /notifications`)** | Masked email (`a***@example.com`), `eventType`, `loanId`, `toolName`, `subject`, `message` | Full recipient email in `GET /notifications` & stdout logs | Bound to `127.0.0.1` in `docker-compose.yml`; `64 KB` body cap + `10s` request timeout; non-root `USER node` | Disable inspectable echo sinks entirely; route via BAA-signed transactional messaging with strict TTL |
+
+---
+
+## Bidirectional HMAC-SHA256 Contract
+
+Every automated request between Convex and n8n shares the signing contract in `convex/lib/hmac.ts`:
+
+- **Headers:** `X-LendLoop-Timestamp` (Unix epoch seconds) and `X-LendLoop-Signature` (lowercase 64-char hex HMAC-SHA256, no `sha256=` prefix).
+- **Canonical String:** `${timestamp}.${METHOD}.${pathname}.${rawBody}` (`""` body for `GET /api/n8n/overdue-loans`; exact UTF-8 JSON bytes via `rawBody: true` inbound and `contentType: "raw"` outbound).
+- **Replay Window & Verification:** Both sides enforce `Math.abs(nowSec - tsSec) <= 300` and compare digests with constant-time 32-byte XOR accumulation.
+- **Zero-Secret Exports:** Code nodes never call `require('crypto')`; HMACs are computed exclusively by n8n's native **Crypto (v2)** node using encrypted credentials (`LendLoop Inbound HMAC` and `LendLoop Outbound HMAC`).
 
 ---
 
@@ -36,21 +96,16 @@ flowchart LR
 
 ```text
 lendloop/
-├── convex/                        # Convex schema, RBAC auth helpers, domain mutations & HTTP router
-│   ├── http.ts                    # Inbound n8n HTTP actions (/api/n8n/*)
-│   ├── webhooks.ts                # Outbound signed webhook action (Convex -> n8n)
-│   ├── automation.ts              # Overdue digest, idempotent reminder write-back, error logging
-│   ├── users.ts                   # Clerk user sync & admin promotion
-│   └── lib/hmac.ts                # WebCrypto HMAC-SHA256 + constant-time hex comparison
-├── src/                           # Next.js 16 App Router UI & Clerk/Convex providers
+├── .github/workflows/ci.yml       # CI: tsc, Convex tsc, ESLint, server check, verify:hmac, Vitest, build, compose
+├── convex/                        # Schema, RBAC auth helpers, mutations, HTTP router (/api/n8n/*), HMAC verifier
+├── src/                           # Next.js 16 App Router UI, /demo preview, Clerk/Convex providers
 ├── n8n/
-│   ├── workflows/
-│   │   ├── lendloop-loan-notifications.json
-│   │   ├── lendloop-overdue-reminders.json
-│   │   └── lendloop-error-handler.json
-│   └── notification-sink/         # Lightweight local HTTP echo receiver for verifying deliveries
-├── docker-compose.yml             # Local n8n (:5678) + notification-sink (:4000)
-├── .env.example                   # Complete environment template (Next.js, Docker/n8n, Convex)
+│   ├── workflows/                 # 3 zero-secret importable n8n workflow JSONs
+│   ├── notification-sink/         # Non-root ESM HTTP echo receiver (masked email summaries)
+│   └── __tests__/                 # Cross-layer n8n workflow & sink server tests
+├── scripts/verify-hmac.mjs        # Zero-dep CLI verifier for inbound/outbound HMAC & optional --post-sink
+├── docker-compose.yml             # Loopback-bound n8nio/n8n:2.50.5 (:5678) + notification-sink (:4000)
+├── .env.example                   # Complete env template (Next.js, Docker/n8n, Convex)
 └── README.md
 ```
 
@@ -59,10 +114,9 @@ lendloop/
 ## Local Setup Guide
 
 ### Prerequisites
-- **Node.js 20+** and **npm**
+- **Node.js 22+** (or 20+) and **npm**
 - **Docker** and **Docker Compose** (v2)
-- A **Clerk** application (free dev instance)
-- A **Convex** project (`npx convex dev`)
+- A **Clerk** application and a **Convex** project (`npx convex dev`)
 
 ### 1. Install Dependencies
 ```bash
@@ -70,33 +124,23 @@ npm install
 ```
 
 ### 2. Configure Clerk & Next.js (`.env.local`)
-1. Copy the template values for the Next.js app into `.env.local`:
-   ```bash
-   cp .env.example .env.local
-   ```
-2. In the **Clerk Dashboard**:
-   - Copy your **Publishable Key** and **Secret Key** into `.env.local` (`NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`).
-   - Create a **JWT Template** using the built-in **Convex** preset template (do **not** use a Blank template—the Convex preset ensures `name` and `email` claims are included in the token) and note its **Issuer URL** (e.g., `https://your-instance.clerk.accounts.dev`).
+1. Copy `.env.example` to `.env.local` and fill in `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+2. In the **Clerk Dashboard**, create a **JWT Template** using the built-in **Convex** preset template (do **not** use a Blank template—the Convex preset ensures `name` and `email` claims are included in the token) and copy its **Issuer URL** (`https://your-instance.clerk.accounts.dev`).
 
 ### 3. Initialize Convex & Generate HMAC Secrets
-Start Convex dev to create/link your deployment and obtain `NEXT_PUBLIC_CONVEX_URL` (put this in `.env.local`):
+Run Convex dev to link your deployment and set `NEXT_PUBLIC_CONVEX_URL` in `.env.local`:
 ```bash
 npx convex dev
 ```
 
-Generate **two separate** 32-byte (64-char hex) secrets—one per traffic direction:
+Generate three distinct 32-byte hex keys:
 ```bash
-# 1) Inbound to n8n (Convex -> n8n)
-openssl rand -hex 32
-
-# 2) Outbound from n8n (n8n -> Convex)
-openssl rand -hex 32
-
-# 3) n8n credential encryption key for Docker
-openssl rand -hex 32
+openssl rand -hex 32   # CONVEX_TO_N8N_HMAC_SECRET (Convex -> n8n)
+openssl rand -hex 32   # N8N_TO_CONVEX_HMAC_SECRET (n8n -> Convex)
+openssl rand -hex 32   # N8N_ENCRYPTION_KEY (Docker n8n credential encryption)
 ```
 
-Set the Convex deployment environment variables (in a separate terminal while `npx convex dev` is running, or via the Convex dashboard):
+Set the Convex deployment environment variables:
 ```bash
 npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://your-instance.clerk.accounts.dev"
 npx convex env set CONVEX_TO_N8N_HMAC_SECRET "<inbound-64-char-hex>"
@@ -104,12 +148,11 @@ npx convex env set N8N_TO_CONVEX_HMAC_SECRET "<outbound-64-char-hex>"
 npx convex env set N8N_LOAN_WEBHOOK_URL "http://localhost:5678/webhook/lendloop-loan-events"
 ```
 
-> **Note for Convex Cloud -> Local Docker n8n:** Because `convex/webhooks.ts` executes outbound `fetch()` from Convex's cloud runtime, Convex Cloud cannot reach `http://localhost:5678` directly. When testing live Convex -> n8n webhooks against local Docker, expose port `5678` with a tunnel (e.g., `ngrok http 5678` or `cloudflared tunnel --url http://localhost:5678`) and set `N8N_LOAN_WEBHOOK_URL` to `https://<your-tunnel-host>/webhook/lendloop-loan-events` (and `N8N_WEBHOOK_URL=https://<your-tunnel-host>/` in `.env`). Note that `parsedUrl.pathname` remains `/webhook/lendloop-loan-events`, so the HMAC signature matches automatically.
+> **Convex Cloud -> Local Docker n8n:** Convex Cloud's outbound `fetch()` cannot reach `localhost:5678`. To test live Convex -> n8n webhooks against local Docker, expose port `5678` via a tunnel (e.g., `ngrok http 5678` or `cloudflared tunnel --url http://localhost:5678`) and set `N8N_LOAN_WEBHOOK_URL=https://<tunnel-host>/webhook/lendloop-loan-events` (with `N8N_WEBHOOK_URL=https://<tunnel-host>/` in `.env`). Because `parsedUrl.pathname` stays `/webhook/lendloop-loan-events`, the HMAC signature matches automatically.
 
 ### 4. Start n8n & Notification Sink with Docker
-Create `.env` in the repository root for Docker Compose (keep `.env` out of git—`.gitignore` already ignores it):
+Create `.env` in the repository root alongside `docker-compose.yml`:
 ```bash
-# Required in .env alongside docker-compose.yml:
 N8N_ENCRYPTION_KEY=<encryption-64-char-hex>
 N8N_HOST=localhost
 N8N_PROTOCOL=http
@@ -117,97 +160,52 @@ N8N_WEBHOOK_URL=http://localhost:5678/
 LENDLOOP_CONVEX_SITE_URL=https://<your-deployment>.convex.site
 LENDLOOP_NOTIFICATION_SINK_URL=http://notification-sink:4000/notify
 ```
-> **Important:** `LENDLOOP_CONVEX_SITE_URL` must use your Convex **`.convex.site`** HTTP Actions URL (not `.convex.cloud`).
+> Use your Convex **`.convex.site`** HTTP Actions URL for `LENDLOOP_CONVEX_SITE_URL` (not `.convex.cloud`).
 
-Start the automation stack:
+Start both services (bound strictly to `127.0.0.1`):
 ```bash
 docker compose up -d
 ```
-- n8n UI: [http://localhost:5678](http://localhost:5678)
-- Notification Sink inspector: [http://localhost:4000/notifications](http://localhost:4000/notifications)
+- n8n UI: [http://127.0.0.1:5678](http://127.0.0.1:5678)
+- Notification Sink inspector: [http://127.0.0.1:4000/notifications](http://127.0.0.1:4000/notifications)
 
 ### 5. Configure n8n Credentials & Import Workflows
+1. Create two **Crypto** credentials in n8n (*Credentials -> Add Credential -> Crypto*):
+   - **`LendLoop Inbound HMAC`** -> Hmac Secret = `CONVEX_TO_N8N_HMAC_SECRET`
+   - **`LendLoop Outbound HMAC`** -> Hmac Secret = `N8N_TO_CONVEX_HMAC_SECRET`
+2. Import all 3 JSONs from `n8n/workflows/` (also mounted at `/home/node/lendloop-workflows` in the container):
+   - `lendloop-error-handler.json` (**LendLoop Error Handler**)
+   - `lendloop-loan-notifications.json` (**LendLoop Loan Notifications**)
+   - `lendloop-overdue-reminders.json` (**LendLoop Overdue Reminders**)
+3. Bind credentials, link the Error Workflow, and activate:
+   - In **LendLoop Error Handler**: select `LendLoop Outbound HMAC` on `Sign Error Report` and save.
+   - In **LendLoop Loan Notifications**: select `LendLoop Inbound HMAC` on `Compute Inbound HMAC`, set **Workflow Settings -> Error Workflow** to **`LendLoop Error Handler`**, and **Activate**.
+   - In **LendLoop Overdue Reminders**: select `LendLoop Outbound HMAC` on `Sign GET Request` and `Sign Write-Back POST`, set **Workflow Settings -> Error Workflow** to **`LendLoop Error Handler`**, and **Activate** (`09:00 UTC` daily schedule, or run manually via **Manual Trigger**).
 
-All 3 workflow JSON files in `n8n/workflows/` contain **zero hardcoded secrets**. After opening n8n at `http://localhost:5678` and completing initial owner setup:
-
-1. **Create the two Crypto credentials** (*Settings / Credentials -> Add Credential -> Crypto*):
-   - Credential 1:
-     - **Name:** `LendLoop Inbound HMAC`
-     - **Hmac Secret:** paste the exact value of `CONVEX_TO_N8N_HMAC_SECRET`
-   - Credential 2:
-     - **Name:** `LendLoop Outbound HMAC`
-     - **Hmac Secret:** paste the exact value of `N8N_TO_CONVEX_HMAC_SECRET`
-
-2. **Import all 3 workflow files** (*Workflows -> Add workflow -> Import from File*, or copy from `/home/node/lendloop-workflows` inside the container):
-   1. `n8n/workflows/lendloop-error-handler.json` (**LendLoop Error Handler**)
-   2. `n8n/workflows/lendloop-loan-notifications.json` (**LendLoop Loan Notifications**)
-   3. `n8n/workflows/lendloop-overdue-reminders.json` (**LendLoop Overdue Reminders**)
-
-3. **Bind credentials & link the Error Workflow:**
-   - Open **LendLoop Error Handler**: select credential `LendLoop Outbound HMAC` in the `Sign Error Report` Crypto node, and save.
-   - Open **LendLoop Loan Notifications**:
-     - Select `LendLoop Inbound HMAC` in the `Compute Inbound HMAC` Crypto node.
-     - Open **Workflow Settings (`...` -> Settings) -> Error Workflow** and select **`LendLoop Error Handler`** (n8n assigns numeric/string IDs on import, so linking by name in the UI binds the real workflow ID).
-     - **Activate** (toggle **Active / Publish**) so the **Production** webhook `/webhook/lendloop-loan-events` is live.
-     - > **Important (Production vs. Test Webhook URL):** Always point `N8N_LOAN_WEBHOOK_URL` at n8n's **Production** URL (`/webhook/lendloop-loan-events`) with the workflow activated. Sending requests to n8n's **Test** URL (`/webhook-test/lendloop-loan-events`) will return `401 Unauthorized` because the HMAC canonical signature specifically binds the `/webhook/lendloop-loan-events` pathname.
-   - Open **LendLoop Overdue Reminders**:
-     - Select `LendLoop Outbound HMAC` in both `Sign GET Request` and `Sign Write-Back POST` Crypto nodes.
-     - Open **Workflow Settings -> Error Workflow** and select **`LendLoop Error Handler`**.
-     - **Activate** so the daily `09:00 UTC` schedule is armed (you can also trigger it on demand via the **Manual Trigger** node).
+> **Important (Production vs. Test Webhook URL):** Point `N8N_LOAN_WEBHOOK_URL` at n8n's **Production** URL (`/webhook/lendloop-loan-events`) with the workflow activated. Calling `/webhook-test/lendloop-loan-events` returns `401 Unauthorized` because the HMAC canonical string binds `/webhook/lendloop-loan-events`.
 
 ### 6. Run Next.js & Promote an Admin User
-Start the Next.js development server:
 ```bash
 npm run dev
 ```
-Open [http://localhost:3000](http://localhost:3000), sign in via Clerk so `users:syncCurrentUser` creates your Convex user record, and promote your account to `admin` using either:
-- **Option A (Env bootstrap on sync):**
-  ```bash
-  npx convex env set ADMIN_CLERK_USER_IDS "user_yourClerkId"
-  # or by verified email:
-  npx convex env set ADMIN_EMAILS "you@example.com"
-  ```
-  Then refresh the app so `syncCurrentUser` applies the `admin` role.
-- **Option B (Direct internal mutation):**
-  ```bash
-  npx convex run users:promoteAdminByClerkId '{"clerkId":"user_yourClerkId"}'
-  ```
-- **Optional — Seed Demo Neighborhood Data:**
-  ```bash
-  npx convex run seed:seedDemoNeighborhood
-  ```
-
-### 7. Verify Notification Deliveries Locally
-- Trigger any loan action in LendLoop (create, approve, decline, return) or click **Test workflow** on **LendLoop Overdue Reminders** in n8n.
-- Inspect delivered payloads without any external email/Slack keys:
-  ```bash
-  curl http://localhost:4000/notifications
-  ```
-  Or stream live logs:
-  ```bash
-  docker compose logs -f notification-sink
-  ```
-
----
-
-## Verification & Tests
-
-Run the local quality checks and test suite without needing external Clerk, Convex, or n8n credentials (also enforced automatically on `push` to `main` and `pull_request` via [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
-
+Sign in at [http://localhost:3000](http://localhost:3000), then grant `admin` via env bootstrap or internal mutation:
 ```bash
-# 1. Typecheck Next.js, tests, and Convex backend
-npx tsc --noEmit
-npx tsc --noEmit -p convex/tsconfig.json
+# Option A: Env bootstrap applied on syncCurrentUser
+npx convex env set ADMIN_CLERK_USER_IDS "user_yourClerkId"
+# or: npx convex env set ADMIN_EMAILS "you@example.com"
 
-# 2. ESLint across the repository
-npm run lint
+# Option B: Direct internal mutation
+npx convex run users:promoteAdminByClerkId '{"clerkId":"user_yourClerkId"}'
 
-# 3. Vitest suite: Convex RBAC/domain/HMAC tests, React component tests,
-#    and n8n workflow JSON cross-layer runtime contract tests (n8n/__tests__/workflows.test.ts)
-npm run test:once
+# Optional: Seed demo neighborhood tools & sample loan states
+npx convex run seed:seedDemoNeighborhood
+```
 
-# 4. Production Next.js build verification
-npm run build
+### 7. Verify Deliveries Locally
+```bash
+npm run verify:hmac -- --post-sink
+curl http://127.0.0.1:4000/notifications
+docker compose logs -f notification-sink
 ```
 
 ---
@@ -235,44 +233,30 @@ npm run build
 
 ---
 
-## Bidirectional HMAC-SHA256 Contract
+## Verification & Tests
 
-Every automated HTTP request between Convex and n8n follows one canonical signing contract (`convex/lib/hmac.ts`):
+All checks below run without external Clerk, Convex, or n8n credentials and are enforced on `push` to `main` and `pull_request` via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-- **Headers:**
-  - `X-LendLoop-Timestamp`: Unix epoch seconds string (e.g., `"1764531600"`)
-  - `X-LendLoop-Signature`: lowercase 64-character hex HMAC-SHA256 digest (raw hex, no `sha256=` prefix)
-- **Canonical String:**
-  ```text
-  ${timestamp}.${METHOD}.${pathname}.${rawBody}
-  ```
-  - For `GET /api/n8n/overdue-loans`, `rawBody` is empty (`""`), producing `${ts}.GET./api/n8n/overdue-loans.`.
-  - For `POST`, `rawBody` is the exact UTF-8 JSON payload bytes (`rawBody: true` on the n8n Webhook trigger; `contentType: "raw"` on outbound n8n HTTP Request nodes so no re-serialization alters whitespace or key ordering).
-- **Replay Window:** Both sides reject requests where `Math.abs(nowSec - tsSec) > 300` (5 minutes) with HTTP `401`.
-- **Constant-Time Verification:** Both Convex (`constantTimeEqualHex` in `convex/lib/hmac.ts`) and n8n (`Verify Signature Constant-Time` Code node) decode 64-char hex digests into 32-byte arrays and perform full-length XOR accumulation (`diff |= bytesA[i] ^ bytesB[i]`) without early returns.
-- **No `require('crypto')` in Code Nodes:** All HMAC generation inside n8n runs through n8n's native **`Crypto` (v2)** node backed by encrypted n8n credentials (`LendLoop Inbound HMAC` and `LendLoop Outbound HMAC`).
-
----
-
-## Security & Data-Minimization Decisions
-
-1. **Minimal Public Projection:** `tools:listPublicAvailable` strips owner IDs, display names, emails, descriptions, and loan history, returning only `{ _id, name, category }` for tools available today.
-2. **Server-Side Convex RBAC:** All mutations and non-public queries validate Clerk JWTs via `ctx.auth.getUserIdentity()` and enforce ownership, `isTrustedLender`, or `admin` checks inside Convex.
-3. **Direction-Scoped Secrets:** Compromising an inbound or outbound endpoint does not grant signing authority in the reverse direction (`CONVEX_TO_N8N_HMAC_SECRET` != `N8N_TO_CONVEX_HMAC_SECRET`).
-4. **Zero-Secret Exported Workflows:** Workflow JSONs contain no inline keys, tokens, or `$env` secret lookups. Secrets live exclusively in Convex env vars and n8n's encrypted credential store.
-5. **Payload Minimization:** Loan event webhooks and overdue digests include only the fields needed to render notifications (`loanId`, `toolName`, dates, display names, recipient email/role)—never Clerk IDs, internal notes, or unrelated user records.
-6. **Idempotent Automation Ledger:** Overdue reminder write-backs use `overdue:${loanId}:${utcDay}` against an indexed `automationEvents.by_idempotency_key` table, preventing duplicate reminders or double-incremented `reminderCount` on retries.
-7. **Sanitized Error Reporting:** `LendLoop Error Handler` strips `Bearer` tokens, signature/auth headers, and 64-char hex strings and truncates error messages to `<= 200` characters before posting to `/api/n8n/automation-error` (which applies a second server-side sanitizer in `convex/lib/sanitize.ts`).
+```bash
+npx tsc --noEmit
+npx tsc --noEmit -p convex/tsconfig.json
+npm run lint
+node --check n8n/notification-sink/server.mjs
+npm run verify:hmac
+npm run test:once
+npm run build
+docker compose config --quiet
+```
 
 ---
 
 ## What I Would Change to Run This in Production
 
-- **Pin Container Image Versions:** Pin an explicit, verified `n8nio/n8n:<version>` image tag (and digest) in `docker-compose.yml` / deployment manifests instead of `:latest` so node upgrades cannot introduce unexpected schema or sandbox changes.
-- **Lock Down n8n Node Environment Access:** Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=true` and store non-secret base URLs in n8n **Variables** (`$vars.*`) or a dedicated secrets manager rather than exposing container `$env` inside expressions.
-- **Transactional Email / Messaging Provider:** Replace `notification-sink` with **Resend** or **AWS SES** using a verified sending domain (SPF, DKIM, DMARC) and bounce/complaint webhooks, plus an opt-out/preference check per neighbor.
-- **Dead-Letter Queue & Out-of-Band Alerting:** Route permanently failed notifications (after retry exhaustion) to a dead-letter queue and page on-call via **Slack / PagerDuty** so an outage in Convex itself does not silently drop error alerts.
-- **Rate Limiting & Edge WAF:** Add rate limiting and payload size caps in front of public pages, n8n webhook endpoints (`/webhook/*`), and Convex HTTP routes to mitigate replay-window flooding and denial-of-wallet attacks.
-- **Secret Rotation & KMS:** Manage HMAC keys and `N8N_ENCRYPTION_KEY` in a cloud KMS/Secrets Manager (AWS Secrets Manager, Vault, Doppler) and support dual-secret verification during rotation windows to eliminate downtime.
-- **Audit-Log Retention & PII Governance:** Add scheduled TTL/anonymization jobs for `automationEvents` and user emails (GDPR/deletion compliance), and separate email delivery logs from application audit records.
-- **CI/CD & End-to-End Verification:** Add a GitHub Actions pipeline running TypeScript checks, ESLint, `vitest` unit/Convex integration tests, **Playwright** E2E flows against ephemeral Clerk/Convex test environments, and JSON schema validation for exported n8n workflows.
+- **Pin by Immutable Image Digest:** `docker-compose.yml` pins `n8nio/n8n:2.50.5`; in production, pin by `@sha256:...` digest and manage version bumps via Renovate or Dependabot.
+- **Lock Down n8n Node Environment Access:** Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=true` and move non-secret URLs into n8n **Variables** (`$vars.*`) instead of reading container `$env` in expressions.
+- **Transactional Email Provider:** Replace `notification-sink` with **Resend** or **AWS SES** using verified sending domains (SPF, DKIM, DMARC), bounce/complaint webhooks, and per-user notification opt-outs.
+- **Dead-Letter Queue & Out-of-Band Alerting:** Route deliveries that exhaust retries to a dead-letter queue and alert via **Slack / PagerDuty** so a Convex outage never drops error visibility.
+- **Edge Rate Limiting & WAF:** Enforce per-IP/route rate limits and payload caps in front of public pages, n8n `/webhook/*`, and Convex HTTP endpoints to blunt replay-window flooding.
+- **KMS Secret Management & Dual-Key Rotation:** Store HMAC keys and `N8N_ENCRYPTION_KEY` in AWS Secrets Manager / Vault and accept primary + secondary secrets during rotation windows.
+- **Audit Retention & PII Governance:** Schedule TTL/anonymization jobs for `automationEvents` and departed user records, separating delivery logs from domain audit history.
+- **Live Playwright E2E in CI:** Extend `.github/workflows/ci.yml` with Playwright end-to-end tests running against ephemeral Clerk/Convex staging environments using scoped staging secrets.

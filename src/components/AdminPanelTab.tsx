@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
 import { ShieldCheck, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
+import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage, formatTimestamp } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
 import {
@@ -32,15 +32,16 @@ function TableSkeleton({ label }: { label: string }) {
 }
 
 export function AdminPanelTab() {
-  const users = useQuery(api.admin.listUsers, {});
-  const allTools = useQuery(api.tools.listBrowse, {});
-  const allLoans = useQuery(api.admin.listAllLoans, {});
-  const automationEvents = useQuery(api.admin.listAutomationEvents, {
+  const users = useAppQuery(api.admin.listUsers, {});
+  const allTools = useAppQuery(api.tools.listBrowse, {});
+  const allLoans = useAppQuery(api.admin.listAllLoans, {});
+  const automationEvents = useAppQuery(api.admin.listAutomationEvents, {
     limit: 50,
   });
 
-  const setTrustedLender = useMutation(api.admin.setTrustedLender);
-  const removeTool = useMutation(api.tools.remove);
+  const setTrustedLender = useAppMutation(api.admin.setTrustedLender);
+  const removeTool = useAppMutation(api.tools.remove);
+  const [failuresOnly, setFailuresOnly] = useState(false);
 
   const [togglingUserId, setTogglingUserId] = useState<Id<"users"> | null>(
     null
@@ -315,58 +316,84 @@ export function AdminPanelTab() {
 
       {/* 4. Automation Events Log */}
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
-        <div className="border-b border-[#E7E5E4] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4">
           <h3 className="text-sm font-semibold text-[#1C1917]">
             Automation Events Log (n8n Webhooks &amp; Reminders)
           </h3>
+          <button
+            type="button"
+            onClick={() => setFailuresOnly((prev) => !prev)}
+            aria-pressed={failuresOnly}
+            className={`rounded-lg border px-3 py-1 text-xs font-medium transition-colors ${
+              failuresOnly
+                ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+                : "border-[#E7E5E4] bg-[#FFFFFF] text-[#57534E] hover:bg-[#FAF9F6] hover:text-[#1C1917]"
+            }`}
+          >
+            Failures only
+          </button>
         </div>
         {automationEvents === undefined ? (
           <TableSkeleton label="Loading automation log" />
-        ) : automationEvents.length === 0 ? (
-          <div className="p-5 text-sm text-[#57534E]">
-            No automation events logged yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#E7E5E4] bg-[#F5F4F0] text-xs font-semibold text-[#57534E]">
-                  <th className="px-5 py-3">Timestamp</th>
-                  <th className="px-5 py-3">Event</th>
-                  <th className="px-5 py-3">Source</th>
-                  <th className="px-5 py-3">Delivery</th>
-                  <th className="px-5 py-3">Summary &amp; Errors</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E7E5E4]">
-                {automationEvents.map((event) => (
-                  <tr key={event._id}>
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs tabular-nums text-[#57534E]">
-                      {formatTimestamp(event.createdAt)}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-[#1C1917]">
-                      {event.eventType}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-[#57534E]">
-                      {event.source}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3">
-                      <DeliveryStatusBadge status={event.deliveryStatus} />
-                    </td>
-                    <td className="px-5 py-3 text-xs text-[#1C1917]">
-                      <p>{event.summary}</p>
-                      {event.errorDetail && (
-                        <p className="mt-1 font-mono text-[#B91C1C]">
-                          {event.errorDetail}
-                        </p>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        ) : (() => {
+            const displayedEvents = failuresOnly
+              ? automationEvents.filter(
+                  (event) => event.deliveryStatus === "failed"
+                )
+              : automationEvents;
+
+            if (displayedEvents.length === 0) {
+              return (
+                <div className="p-5 text-sm text-[#57534E]">
+                  {failuresOnly
+                    ? "No failed automation deliveries recorded."
+                    : "No automation events logged yet."}
+                </div>
+              );
+            }
+
+            return (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E7E5E4] bg-[#F5F4F0] text-xs font-semibold text-[#57534E]">
+                      <th className="px-5 py-3">Timestamp</th>
+                      <th className="px-5 py-3">Event</th>
+                      <th className="px-5 py-3">Source</th>
+                      <th className="px-5 py-3">Delivery</th>
+                      <th className="px-5 py-3">Summary &amp; Errors</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E7E5E4]">
+                    {displayedEvents.map((event) => (
+                      <tr key={event._id}>
+                        <td className="whitespace-nowrap px-5 py-3 font-mono text-xs tabular-nums text-[#57534E]">
+                          {formatTimestamp(event.createdAt)}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-[#1C1917]">
+                          {event.eventType}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3 font-mono text-xs text-[#57534E]">
+                          {event.source}
+                        </td>
+                        <td className="whitespace-nowrap px-5 py-3">
+                          <DeliveryStatusBadge status={event.deliveryStatus} />
+                        </td>
+                        <td className="px-5 py-3 text-xs text-[#1C1917]">
+                          <p>{event.summary}</p>
+                          {event.errorDetail && (
+                            <p className="mt-1 font-mono text-[#B91C1C]">
+                              {event.errorDetail}
+                            </p>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
       </div>
     </section>
   );

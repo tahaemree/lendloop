@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation } from "convex/react";
 import { api } from "../lib/convex";
+import { useAppMutation } from "../lib/convex-hooks";
 import { extractErrorMessage } from "../lib/constants";
 
 interface UserSyncProps {
@@ -11,7 +11,7 @@ interface UserSyncProps {
 }
 
 export function UserSync({ retryNonce = 0, onError }: UserSyncProps) {
-  const syncCurrentUser = useMutation(api.users.syncCurrentUser);
+  const syncCurrentUser = useAppMutation(api.users.syncCurrentUser);
   const completedNonceRef = useRef<number | null>(null);
   const onErrorRef = useRef(onError);
 

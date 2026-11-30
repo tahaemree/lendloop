@@ -123,7 +123,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.LENDLOOP_NOTIFICATION_SINK_URL }}",
+        "url": "={{ ($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim() }}",
         "sendHeaders": true,
         "specifyHeaders": "keypair",
         "headerParameters": {
@@ -150,6 +150,7 @@
         1400,
         320
       ],
+      "onError": "continueErrorOutput",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000
@@ -227,6 +228,7 @@
         2120,
         320
       ],
+      "onError": "continueErrorOutput",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000
@@ -308,7 +310,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     },
     "Prepare Write-Back Payload": {

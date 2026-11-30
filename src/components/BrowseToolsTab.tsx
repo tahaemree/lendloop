@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
 import { Check, Search } from "lucide-react";
 import { api } from "../lib/convex";
+import { useAppQuery } from "../lib/convex-hooks";
 import { TOOL_CATEGORIES, type ToolCategory } from "../lib/constants";
 import { BorrowModal, type BorrowModalTool } from "./BorrowModal";
 import {
@@ -24,7 +24,7 @@ export function BrowseToolsTab() {
   );
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const tools = useQuery(api.tools.listBrowse, {
+  const tools = useAppQuery(api.tools.listBrowse, {
     category: selectedCategory === "all" ? undefined : selectedCategory,
     onlyAvailable: onlyAvailable ? true : undefined,
     search: search.trim() ? search.trim() : undefined,

@@ -14,11 +14,12 @@ describe("env helpers", () => {
       expect(isConfiguredClerkKey("pk_test_short")).toBe(false);
     });
 
-    it("accepts properly formatted non-placeholder Clerk keys", () => {
+    it("accepts properly formatted non-placeholder Clerk keys including Base64 + and / characters", () => {
       expect(isConfiguredClerkKey("pk_test_Y2xlcmsuZXhhbXBsZS5jb20k")).toBe(
         true
       );
-      expect(isConfiguredClerkKey("sk_live_abc123456789")).toBe(true);
+      expect(isConfiguredClerkKey("pk_test_Y2xlcms+Zm9vL2Jhcg==")).toBe(true);
+      expect(isConfiguredClerkKey("sk_live_abc+123/456=789$")).toBe(true);
     });
   });
 

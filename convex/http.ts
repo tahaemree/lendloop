@@ -15,9 +15,30 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    utf8Encoder.encode(value),
+  );
+  const view = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < view.length; i++) {
+    hex += view[i].toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+
 async function authorizeN8nRequest(
   request: Request,
-): Promise<{ ok: true; rawBody: string } | { ok: false; response: Response }> {
+): Promise<
+  | {
+      ok: true;
+      rawBody: string;
+      timestampHeader: string;
+      signatureHeader: string;
+    }
+  | { ok: false; response: Response }
+> {
   const secret = process.env.N8N_TO_CONVEX_HMAC_SECRET;
   const timestampHeader = request.headers.get("x-lendloop-timestamp");
   const signatureHeader = request.headers.get("x-lendloop-signature");
@@ -73,7 +94,12 @@ async function authorizeN8nRequest(
     };
   }
 
-  return { ok: true, rawBody };
+  return {
+    ok: true,
+    rawBody,
+    timestampHeader: timestampHeader.trim(),
+    signatureHeader: signatureHeader.trim().toLowerCase(),
+  };
 }
 
 http.route({
@@ -169,21 +195,34 @@ http.route({
     }
 
     const payload = parsed as Record<string, unknown>;
-    await ctx.runMutation(internal.automation.recordAutomationError, {
-      loanId: typeof payload.loanId === "string" ? payload.loanId : undefined,
-      idempotencyKey:
-        typeof payload.idempotencyKey === "string"
-          ? payload.idempotencyKey
-          : undefined,
-      summary:
-        typeof payload.summary === "string" ? payload.summary : undefined,
-      errorDetail:
-        typeof payload.errorDetail === "string"
-          ? payload.errorDetail
-          : undefined,
-    });
+    const explicitKey =
+      typeof payload.idempotencyKey === "string"
+        ? payload.idempotencyKey.trim()
+        : "";
+    const idempotencyKey =
+      explicitKey ||
+      `error_replay:${await sha256Hex(
+        `${authResult.timestampHeader}.${authResult.signatureHeader}`,
+      )}`;
 
-    return jsonResponse({ ok: true }, 200);
+    const result = await ctx.runMutation(
+      internal.automation.recordAutomationError,
+      {
+        loanId: typeof payload.loanId === "string" ? payload.loanId : undefined,
+        idempotencyKey,
+        summary:
+          typeof payload.summary === "string" ? payload.summary : undefined,
+        errorDetail:
+          typeof payload.errorDetail === "string"
+            ? payload.errorDetail
+            : undefined,
+      },
+    );
+
+    return jsonResponse(
+      { ok: true, deduplicated: result.deduplicated },
+      200,
+    );
   }),
 });
 

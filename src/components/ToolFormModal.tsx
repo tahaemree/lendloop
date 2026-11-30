@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useMutation } from "convex/react";
 import { api, type Id } from "../lib/convex";
+import { useAppMutation } from "../lib/convex-hooks";
 import {
   TOOL_CATEGORIES,
   TOOL_CONDITIONS,
@@ -32,8 +32,8 @@ export function ToolFormModal({
   onClose,
   onSaved,
 }: ToolFormModalProps) {
-  const createTool = useMutation(api.tools.create);
-  const updateTool = useMutation(api.tools.update);
+  const createTool = useAppMutation(api.tools.create);
+  const updateTool = useAppMutation(api.tools.update);
   const isEditing = Boolean(initialTool);
 
   const [name, setName] = useState(initialTool?.name ?? "");

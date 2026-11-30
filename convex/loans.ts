@@ -426,16 +426,6 @@ async function fetchRecentAutomationEventsMap(
   ctx: QueryCtx,
   loanIds: ReadonlyArray<Id<"loans">>,
 ) {
-  const recentLists = await Promise.all(
-    loanIds.map((loanId) =>
-      ctx.db
-        .query("automationEvents")
-        .withIndex("by_loan_created", (q) => q.eq("loanId", loanId))
-        .order("desc")
-        .take(3),
-    ),
-  );
-
   const map = new Map<
     Id<"loans">,
     Array<{
@@ -455,20 +445,37 @@ async function fetchRecentAutomationEventsMap(
     }>
   >();
 
-  loanIds.forEach((loanId, idx) => {
-    map.set(
-      loanId,
-      recentLists[idx].map((evt) => ({
-        _id: evt._id,
-        eventType: evt.eventType,
-        source: evt.source,
-        deliveryStatus: evt.deliveryStatus,
-        summary: evt.summary,
-        errorDetail: evt.errorDetail,
-        createdAt: evt.createdAt,
-      })),
-    );
-  });
+  if (loanIds.length === 0) {
+    return map;
+  }
+
+  const targetLoanIds = new Set<Id<"loans">>(loanIds);
+  const recentBatch = await ctx.db
+    .query("automationEvents")
+    .withIndex("by_created")
+    .order("desc")
+    .take(200);
+
+  for (const evt of recentBatch) {
+    if (!evt.loanId || !targetLoanIds.has(evt.loanId)) {
+      continue;
+    }
+    const existing = map.get(evt.loanId);
+    const projected = {
+      _id: evt._id,
+      eventType: evt.eventType,
+      source: evt.source,
+      deliveryStatus: evt.deliveryStatus,
+      summary: evt.summary,
+      errorDetail: evt.errorDetail,
+      createdAt: evt.createdAt,
+    };
+    if (!existing) {
+      map.set(evt.loanId, [projected]);
+    } else if (existing.length < 3) {
+      existing.push(projected);
+    }
+  }
 
   return map;
 }
@@ -482,7 +489,8 @@ export const listMyRequests = query({
     const loans = await ctx.db
       .query("loans")
       .withIndex("by_borrower_status", (q) => q.eq("borrowerId", user._id))
-      .collect();
+      .order("desc")
+      .take(200);
 
     const uniqueOwnerIds = Array.from(new Set(loans.map((l) => l.ownerId)));
     const [ownerDocs, eventsByLoan] = await Promise.all([
@@ -548,7 +556,8 @@ export const listIncomingRequests = query({
     const loans = await ctx.db
       .query("loans")
       .withIndex("by_owner_status", (q) => q.eq("ownerId", user._id))
-      .collect();
+      .order("desc")
+      .take(200);
 
     const uniqueBorrowerIds = Array.from(
       new Set(loans.map((l) => l.borrowerId)),

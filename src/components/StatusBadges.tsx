@@ -3,7 +3,12 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Hammer,
+  Package,
   ShieldCheck,
+  Sprout,
+  Tent,
+  Utensils,
   XCircle,
 } from "lucide-react";
 import {
@@ -17,14 +22,30 @@ import {
   getLoanStatusLabel,
 } from "../lib/constants";
 
+function CategoryIcon({ category }: { category: ToolCategory | string }) {
+  switch (category) {
+    case "power_tools":
+      return <Hammer className="h-3 w-3 shrink-0" aria-hidden="true" />;
+    case "garden":
+      return <Sprout className="h-3 w-3 shrink-0" aria-hidden="true" />;
+    case "kitchen":
+      return <Utensils className="h-3 w-3 shrink-0" aria-hidden="true" />;
+    case "camping":
+      return <Tent className="h-3 w-3 shrink-0" aria-hidden="true" />;
+    default:
+      return <Package className="h-3 w-3 shrink-0" aria-hidden="true" />;
+  }
+}
+
 export function CategoryBadge({
   category,
 }: {
   category: ToolCategory | string;
 }) {
   return (
-    <span className="inline-flex items-center rounded-md border border-[#E7E5E4] bg-[#F5F4F0] px-2 py-0.5 text-xs font-medium text-[#44403C]">
-      {getCategoryLabel(category)}
+    <span className="inline-flex items-center gap-1 rounded-md border border-[#E7E5E4] bg-[#F5F4F0] px-2 py-0.5 text-xs font-medium text-[#44403C]">
+      <CategoryIcon category={category} />
+      <span>{getCategoryLabel(category)}</span>
     </span>
   );
 }

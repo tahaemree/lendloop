@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useMutation } from "convex/react";
-import { AlertCircle, Calendar } from "lucide-react";
+import { AlertCircle, Calendar, Info } from "lucide-react";
 import { api, type Id } from "../lib/convex";
+import { useAppMutation } from "../lib/convex-hooks";
 import {
   type ApprovedRange,
   type ToolCategory,
@@ -27,6 +27,7 @@ export interface BorrowModalTool {
   category: ToolCategory | string;
   condition: ToolCondition | string;
   description: string;
+  hasOverdueLoan?: boolean;
   activeApprovedRanges: ApprovedRange[];
   owner: {
     _id: Id<"users">;
@@ -41,12 +42,38 @@ interface BorrowModalProps {
   onSuccess: () => void;
 }
 
-export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
-  const requestBorrow = useMutation(api.loans.requestBorrow);
-  const minDate = todayIsoDate();
+function findEarliestAvailableDate(
+  minDate: string,
+  ranges: ApprovedRange[]
+): string {
+  const baseMs = Date.parse(`${minDate}T00:00:00Z`);
+  if (!Number.isFinite(baseMs) || ranges.length === 0) {
+    return minDate;
+  }
+  for (let offset = 0; offset <= 90; offset += 1) {
+    const candidate = new Date(baseMs + offset * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const overlaps = ranges.some((range) =>
+      rangesOverlap(candidate, candidate, range.startDate, range.endDate)
+    );
+    if (!overlaps) {
+      return candidate;
+    }
+  }
+  return minDate;
+}
 
-  const [startDate, setStartDate] = useState(minDate);
-  const [endDate, setEndDate] = useState(minDate);
+export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
+  const requestBorrow = useAppMutation(api.loans.requestBorrow);
+  const minDate = todayIsoDate();
+  const initialDate = findEarliestAvailableDate(
+    minDate,
+    tool.activeApprovedRanges
+  );
+
+  const [startDate, setStartDate] = useState(initialDate);
+  const [endDate, setEndDate] = useState(initialDate);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -136,6 +163,20 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
         </>
       }
     >
+      {tool.hasOverdueLoan && (
+        <div
+          role="note"
+          className="mt-4 flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            A prior loan for this tool is currently overdue. You can submit a
+            request for upcoming dates, and the owner will approve once it is
+            marked returned.
+          </span>
+        </div>
+      )}
+
       <div className="mt-4 rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1C1917]">
           <Calendar className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />

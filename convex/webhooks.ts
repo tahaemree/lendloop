@@ -24,6 +24,7 @@ export type LoanWebhookPayload = {
     | "request_approved"
     | "request_declined"
     | "loan_returned";
+  occurredAt: number;
   loanId: Id<"loans">;
   toolName: string;
   startDate: string;
@@ -90,6 +91,7 @@ export const getLoanWebhookPayload = internalQuery({
       eventId: event._id,
       idempotencyKey: event.idempotencyKey,
       eventType: args.eventType,
+      occurredAt: event.createdAt,
       loanId: loan._id,
       toolName: loan.toolNameSnapshot,
       startDate: loan.startDate,

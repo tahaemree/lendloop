@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { useQuery } from "convex/react";
 import { api, type Id } from "../lib/convex";
+import { useAppQuery } from "../lib/convex-hooks";
 import { AdminPanelTab } from "./AdminPanelTab";
 import { BrowseToolsTab } from "./BrowseToolsTab";
 import { IncomingRequestsTab } from "./IncomingRequestsTab";
@@ -28,8 +28,8 @@ interface SyncedUser {
 }
 
 function WorkspaceContent({ me }: { me: SyncedUser }) {
-  const incomingRequests = useQuery(api.loans.listIncomingRequests, {});
-  const myRequests = useQuery(api.loans.listMyRequests, {});
+  const incomingRequests = useAppQuery(api.loans.listIncomingRequests, {});
+  const myRequests = useAppQuery(api.loans.listMyRequests, {});
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("all_tools");
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -170,7 +170,9 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
       >
         {currentTab === "all_tools" && <BrowseToolsTab />}
         {currentTab === "my_listings" && <MyListingsTab />}
-        {currentTab === "my_requests" && <MyRequestsTab />}
+        {currentTab === "my_requests" && (
+          <MyRequestsTab onBrowseTools={() => setActiveTab("all_tools")} />
+        )}
         {currentTab === "incoming_requests" && <IncomingRequestsTab />}
         {currentTab === "admin_panel" && isAdmin && <AdminPanelTab />}
       </div>
@@ -179,7 +181,7 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
 }
 
 export function AuthenticatedWorkspace() {
-  const me = useQuery(api.users.me, {});
+  const me = useAppQuery(api.users.me, {});
   const [retryNonce, setRetryNonce] = useState(0);
   const [syncError, setSyncError] = useState<string | null>(null);
 

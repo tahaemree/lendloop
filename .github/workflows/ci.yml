@@ -32,6 +32,12 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Syntax check notification sink
+        run: node --check n8n/notification-sink/server.mjs
+
+      - name: Verify HMAC signing contract
+        run: npm run verify:hmac
+
       - name: Run Vitest suite (convex, frontend, n8n)
         run: npm run test:once
 

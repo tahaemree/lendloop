@@ -9,7 +9,7 @@ export const listUsers = query({
   handler: async (ctx) => {
     await requireAdmin(ctx);
 
-    const users = await ctx.db.query("users").collect();
+    const users = await ctx.db.query("users").order("desc").take(200);
     return users
       .map((user) => ({
         _id: user._id,
@@ -53,7 +53,7 @@ export const listAllLoans = query({
     await requireAdmin(ctx);
     const todayUTC = getTodayUTC();
 
-    const loans = await ctx.db.query("loans").collect();
+    const loans = await ctx.db.query("loans").order("desc").take(200);
     const userIds = Array.from(
       new Set(loans.flatMap((loan) => [loan.ownerId, loan.borrowerId])),
     );

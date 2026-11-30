@@ -71,11 +71,12 @@ export const listPublicAvailable = query({
       ctx.db
         .query("tools")
         .withIndex("by_deleted_at", (q) => q.eq("deletedAt", undefined))
-        .collect(),
+        .order("desc")
+        .take(500),
       ctx.db
         .query("loans")
         .withIndex("by_status_end_date", (q) => q.eq("status", "approved"))
-        .collect(),
+        .take(500),
     ]);
 
     const unavailableToolIds = new Set<Id<"tools">>();
@@ -116,11 +117,11 @@ export const listBrowse = query({
           .withIndex("by_deleted_at", (q) => q.eq("deletedAt", undefined));
 
     const [activeTools, approvedLoans] = await Promise.all([
-      toolsQuery.collect(),
+      toolsQuery.order("desc").take(500),
       ctx.db
         .query("loans")
         .withIndex("by_status_end_date", (q) => q.eq("status", "approved"))
-        .collect(),
+        .take(500),
     ]);
 
     const searchLower = args.search?.trim().toLowerCase() ?? "";
@@ -158,6 +159,9 @@ export const listBrowse = query({
       .map((tool) => {
         const toolApproved = approvedByTool.get(tool._id) ?? [];
         const availableToday = isToolAvailableToday(toolApproved, todayUTC);
+        const hasOverdueLoan = toolApproved.some(
+          (loan) => loan.endDate < todayUTC,
+        );
         const activeApprovedRanges = toolApproved
           .map((loan) => ({
             startDate: loan.startDate,
@@ -178,6 +182,7 @@ export const listBrowse = query({
           condition: tool.condition,
           description: tool.description,
           isAvailableToday: availableToday,
+          hasOverdueLoan,
           activeApprovedRanges,
           owner,
           isOwnTool: tool.ownerId === user._id,

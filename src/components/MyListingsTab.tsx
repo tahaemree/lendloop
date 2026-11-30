@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery } from "convex/react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
+import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
 import {
@@ -14,8 +14,8 @@ import {
 import { ToolFormModal, type EditableTool } from "./ToolFormModal";
 
 export function MyListingsTab() {
-  const listings = useQuery(api.tools.listMine, {});
-  const removeTool = useMutation(api.tools.remove);
+  const listings = useAppQuery(api.tools.listMine, {});
+  const removeTool = useAppMutation(api.tools.remove);
 
   const [isCreating, setIsCreating] = useState(false);
   const [editingTool, setEditingTool] = useState<EditableTool | null>(null);
@@ -24,13 +24,16 @@ export function MyListingsTab() {
   );
   const [deletingId, setDeletingId] = useState<Id<"tools"> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  async function handleConfirmDelete(toolId: Id<"tools">) {
+  async function handleConfirmDelete(toolId: Id<"tools">, toolName: string) {
     setError(null);
+    setStatusMessage(null);
     setDeletingId(toolId);
     try {
       await removeTool({ toolId });
       setConfirmDeleteId(null);
+      setStatusMessage(`Removed "${toolName}" from neighborhood listings.`);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -56,13 +59,35 @@ export function MyListingsTab() {
 
         <button
           type="button"
-          onClick={() => setIsCreating(true)}
+          onClick={() => {
+            setStatusMessage(null);
+            setIsCreating(true);
+          }}
           className="inline-flex items-center justify-center gap-1.5 self-start rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] sm:self-auto"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
           List a Tool
         </button>
       </div>
+
+      {statusMessage && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#15803D]"
+        >
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{statusMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusMessage(null)}
+            className="text-xs font-semibold underline hover:no-underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} />}
 
@@ -138,7 +163,9 @@ export function MyListingsTab() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleConfirmDelete(tool._id)}
+                        onClick={() =>
+                          void handleConfirmDelete(tool._id, tool.name)
+                        }
                         disabled={isDeleting}
                         className="rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50"
                       >
@@ -157,15 +184,16 @@ export function MyListingsTab() {
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setStatusMessage(null);
                           setEditingTool({
                             _id: tool._id,
                             name: tool.name,
                             category: tool.category,
                             condition: tool.condition,
                             description: tool.description,
-                          })
-                        }
+                          });
+                        }}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
                       >
                         <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
@@ -191,7 +219,10 @@ export function MyListingsTab() {
       {isCreating && (
         <ToolFormModal
           onClose={() => setIsCreating(false)}
-          onSaved={() => setIsCreating(false)}
+          onSaved={() => {
+            setIsCreating(false);
+            setStatusMessage("Tool listing published.");
+          }}
         />
       )}
 
@@ -199,7 +230,10 @@ export function MyListingsTab() {
         <ToolFormModal
           initialTool={editingTool}
           onClose={() => setEditingTool(null)}
-          onSaved={() => setEditingTool(null)}
+          onSaved={() => {
+            setEditingTool(null);
+            setStatusMessage("Listing changes saved.");
+          }}
         />
       )}
     </section>

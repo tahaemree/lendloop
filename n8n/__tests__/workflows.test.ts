@@ -9,6 +9,7 @@ type WorkflowNode = {
   type: string;
   parameters?: Record<string, unknown>;
   credentials?: Record<string, { name?: string }>;
+  onError?: string;
   retryOnFail?: boolean;
   maxTries?: number;
   waitBetweenTries?: number;
@@ -17,6 +18,12 @@ type WorkflowNode = {
 type WorkflowJson = {
   name: string;
   nodes: WorkflowNode[];
+  connections?: Record<
+    string,
+    {
+      main?: Array<Array<{ node: string; type: string; index: number }>>;
+    }
+  >;
   settings?: {
     errorWorkflow?: string;
     timezone?: string;
@@ -166,6 +173,9 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       const sendNotification = getNode(workflow, "Send Notification");
       expect(sendNotification.retryOnFail).toBe(true);
       expect(sendNotification.maxTries).toBe(3);
+      expect(String(sendNotification.parameters?.url)).toContain(
+        "($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim()",
+      );
 
       expect(workflow.settings?.errorWorkflow).toBe("LendLoop Error Handler");
     });
@@ -386,11 +396,23 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
     const splitLoansCode = getCodeNodeJs(workflow, "Split Overdue Loans");
     const prepareWriteBackCode = getCodeNodeJs(workflow, "Prepare Write-Back Payload");
 
-    it("guards $env.LENDLOOP_CONVEX_SITE_URL and links errorWorkflow", () => {
+    it("guards $env URLs, isolates partial-batch failures with continueErrorOutput, and links errorWorkflow", () => {
       const fetchNode = getNode(workflow, "Fetch Overdue Loans");
+      const sendNode = getNode(workflow, "Send Overdue Reminder");
       const recordNode = getNode(workflow, "Record Overdue Reminder");
       expect(String(fetchNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
       expect(String(recordNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
+      expect(String(sendNode.parameters?.url)).toContain(
+        "($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim()",
+      );
+      expect(sendNode.onError).toBe("continueErrorOutput");
+      expect(recordNode.onError).toBe("continueErrorOutput");
+
+      const sendMain = workflow.connections?.["Send Overdue Reminder"]?.main ?? [];
+      expect(sendMain).toHaveLength(2);
+      expect(sendMain[0]?.[0]?.node).toBe("Prepare Write-Back Payload");
+      expect(sendMain[1]).toEqual([]);
+
       expect(workflow.settings?.errorWorkflow).toBe("LendLoop Error Handler");
     });
 

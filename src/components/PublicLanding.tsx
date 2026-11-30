@@ -1,12 +1,12 @@
 "use client";
 
 import { SignInButton } from "@clerk/nextjs";
-import { useQuery } from "convex/react";
 import { api } from "../lib/convex";
+import { useAppQuery } from "../lib/convex-hooks";
 import { PublicToolList } from "./PublicToolList";
 
 export function PublicLanding() {
-  const tools = useQuery(api.tools.listPublicAvailable, {});
+  const tools = useAppQuery(api.tools.listPublicAvailable, {});
 
   return (
     <PublicToolList

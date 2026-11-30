@@ -143,7 +143,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.LENDLOOP_NOTIFICATION_SINK_URL }}",
+        "url": "={{ ($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim() }}",
         "sendHeaders": true,
         "specifyHeaders": "keypair",
         "headerParameters": {

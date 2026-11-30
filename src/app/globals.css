@@ -3,12 +3,7 @@
 :root {
   --background: #faf9f6;
   --foreground: #1c1917;
-  --surface: #ffffff;
-  --surface-subtle: #f5f4f0;
-  --border-hairline: #e7e5e4;
-  --ink-muted: #57534e;
   --accent-terracotta: #c2410c;
-  --accent-terracotta-hover: #9a3412;
 }
 
 @theme inline {

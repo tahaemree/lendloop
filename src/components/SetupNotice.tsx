@@ -1,4 +1,5 @@
-import { Wrench, AlertTriangle } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Wrench } from "lucide-react";
 
 interface SetupNoticeProps {
   missingClerk?: boolean;
@@ -46,6 +47,18 @@ export function SetupNotice({
                 </code>{" "}
                 and restart the dev server.
               </p>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Link
+                  href="/demo"
+                  className="inline-flex items-center justify-center rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
+                >
+                  Explore Interactive UI Demo →
+                </Link>
+                <span className="text-xs text-[#57534E]">
+                  No account or API keys needed
+                </span>
+              </div>
             </div>
           </div>
 

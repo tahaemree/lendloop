@@ -106,4 +106,42 @@ describe("BorrowModal", () => {
     expect(submitBtn.disabled).toBe(true);
     expect(mockRequestBorrow).not.toHaveBeenCalled();
   });
+
+  it("advances initial dates past overlapping approved ranges and shows overdue notice when hasOverdueLoan is true", async () => {
+    const bookedTodayTool: BorrowModalTool = {
+      ...sampleTool,
+      hasOverdueLoan: true,
+      activeApprovedRanges: [
+        { startDate: "2026-12-01", endDate: "2026-12-03" },
+      ],
+    };
+
+    await act(async () => {
+      root.render(
+        <BorrowModal
+          tool={bookedTodayTool}
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      );
+    });
+
+    const startInput = container.querySelector(
+      "#borrow-start-date"
+    ) as HTMLInputElement;
+    const endInput = container.querySelector(
+      "#borrow-end-date"
+    ) as HTMLInputElement;
+    const submitBtn = container.querySelector(
+      'button[type="submit"]'
+    ) as HTMLButtonElement;
+
+    expect(startInput.value).toBe("2026-12-04");
+    expect(endInput.value).toBe("2026-12-04");
+    expect(container.textContent).not.toContain("Overlaps an approved booking");
+    expect(submitBtn.disabled).toBe(false);
+    expect(container.textContent).toContain(
+      "A prior loan for this tool is currently overdue."
+    );
+  });
 });
