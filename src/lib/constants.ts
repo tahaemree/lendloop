@@ -1,3 +1,10 @@
+import {
+  daysBetweenUTC as convexDaysBetweenUTC,
+  getTodayUTC,
+  isValidIsoDate,
+  rangesOverlap,
+} from "../../convex/lib/dates";
+
 export type ToolCategory =
   | "power_tools"
   | "garden"
@@ -76,25 +83,32 @@ export function getLoanStatusLabel(status: LoanStatus | string): string {
   }
 }
 
-export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+export const todayIsoDate = getTodayUTC;
+export { rangesOverlap };
 
 export function daysBetweenUTC(fromIso: string, toIso: string): number {
-  if (!fromIso || !toIso) return 0;
-  const fromMs = Date.parse(`${fromIso}T00:00:00Z`);
-  const toMs = Date.parse(`${toIso}T00:00:00Z`);
-  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return 0;
-  return Math.round((toMs - fromMs) / 86_400_000);
+  if (!isValidIsoDate(fromIso) || !isValidIsoDate(toIso)) {
+    return 0;
+  }
+  return convexDaysBetweenUTC(fromIso, toIso);
 }
 
-export function rangesOverlap(
-  startA: string,
-  endA: string,
-  startB: string,
-  endB: string
-): boolean {
-  return startA <= endB && startB <= endA;
+export function sortLoansByPriority<
+  T extends { isOverdue: boolean; status: string; createdAt: number },
+>(loans: ReadonlyArray<T>): T[] {
+  const priority = (loan: T) =>
+    loan.isOverdue
+      ? 0
+      : loan.status === "pending"
+        ? 1
+        : loan.status === "approved"
+          ? 2
+          : 3;
+
+  return [...loans].sort((a, b) => {
+    const diff = priority(a) - priority(b);
+    return diff !== 0 ? diff : b.createdAt - a.createdAt;
+  });
 }
 
 export function formatRelativeTime(timestampMs: number): string {

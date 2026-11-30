@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
+import { StatusBanner } from "./StatusBanner";
 import {
   AvailabilityBadge,
   CategoryBadge,
@@ -71,22 +72,10 @@ export function MyListingsTab() {
       </div>
 
       {statusMessage && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#15803D]"
-        >
-          <div className="flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{statusMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusMessage(null)}
-            className="text-xs font-semibold underline hover:no-underline"
-          >
-            Dismiss
-          </button>
-        </div>
+        <StatusBanner
+          message={statusMessage}
+          onDismiss={() => setStatusMessage(null)}
+        />
       )}
 
       {error && <ErrorBanner message={error} />}

@@ -1061,7 +1061,16 @@ describe("LendLoop Convex backend", () => {
     await promotedViaEmail.mutation(api.users.syncCurrentUser, {});
     expect((await promotedViaEmail.query(api.users.me, {}))?.role).toBe("admin");
 
-    // 6b. tools.update happy path + whitespace-only name/description rejection
+    // 6b. tools.update happy path + whitespace-only / < 3 char name/description rejection
+    await expect(
+      alice.mutation(api.tools.create, {
+        name: "Table Saw",
+        category: "power_tools",
+        condition: "good",
+        description: "ok",
+      }),
+    ).rejects.toThrow("Tool description must be at least 3 characters.");
+
     const toolId = await alice.mutation(api.tools.create, {
       name: "Table Saw",
       category: "power_tools",
@@ -1085,7 +1094,16 @@ describe("LendLoop Convex backend", () => {
         condition: "good",
         description: "  \n\t ",
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Tool description must be at least 3 characters.");
+    await expect(
+      alice.mutation(api.tools.update, {
+        toolId,
+        name: "Table Saw",
+        category: "power_tools",
+        condition: "good",
+        description: "ab",
+      }),
+    ).rejects.toThrow("Tool description must be at least 3 characters.");
     await alice.mutation(api.tools.update, {
       toolId,
       name: "Compact Table Saw",

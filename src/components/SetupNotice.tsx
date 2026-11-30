@@ -53,7 +53,7 @@ export function SetupNotice({
                   href="/demo"
                   className="inline-flex items-center justify-center rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
                 >
-                  Explore Interactive UI Demo →
+                  Explore Interactive UI Demo
                 </Link>
                 <span className="text-xs text-[#57534E]">
                   No account or API keys needed

@@ -73,7 +73,7 @@ describe("BorrowModal", () => {
       "Includes 80/120/220 grit pads and dust bag."
     );
     expect(container.textContent).toContain("2026-12-05 → 2026-12-07");
-    expect(container.textContent).toContain("1-day loan · 30-day max");
+    expect(container.textContent).toContain("Same-day loan · max 30-day span");
 
     const startInput = container.querySelector(
       "#borrow-start-date"
@@ -84,6 +84,15 @@ describe("BorrowModal", () => {
     const submitBtn = container.querySelector(
       'button[type="submit"]'
     ) as HTMLButtonElement;
+
+    // Multi-day span copy check
+    await act(async () => {
+      setInputValue(startInput, "2026-12-01");
+      setInputValue(endInput, "2026-12-04");
+    });
+    expect(container.textContent).toContain(
+      "4 days (3-day span · 30-day max)"
+    );
 
     // Trigger overlap warning
     await act(async () => {

@@ -42,3 +42,7 @@ n8n_data/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local code-graph cache & Next.js auto-generated agent guide
+graphify-out/
+AGENTS.md

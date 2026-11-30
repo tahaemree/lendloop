@@ -6,6 +6,7 @@ import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage, formatTimestamp } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
+import { StatusBanner } from "./StatusBanner";
 import {
   CategoryBadge,
   ConditionBadge,
@@ -52,15 +53,23 @@ export function AdminPanelTab() {
     null
   );
   const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   async function handleToggleTrusted(
     userId: Id<"users">,
+    displayName: string,
     nextValue: boolean
   ) {
     setError(null);
+    setStatusMessage(null);
     setTogglingUserId(userId);
     try {
       await setTrustedLender({ userId, isTrustedLender: nextValue });
+      setStatusMessage(
+        nextValue
+          ? `Granted Trusted Lender badge to ${displayName}.`
+          : `Revoked Trusted Lender badge from ${displayName}.`
+      );
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -68,12 +77,14 @@ export function AdminPanelTab() {
     }
   }
 
-  async function handleRemoveListing(toolId: Id<"tools">) {
+  async function handleRemoveListing(toolId: Id<"tools">, toolName: string) {
     setError(null);
+    setStatusMessage(null);
     setRemovingToolId(toolId);
     try {
       await removeTool({ toolId });
       setConfirmRemoveToolId(null);
+      setStatusMessage(`Removed "${toolName}" from neighborhood listings.`);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -95,6 +106,13 @@ export function AdminPanelTab() {
           and review n8n automation logs.
         </p>
       </div>
+
+      {statusMessage && (
+        <StatusBanner
+          message={statusMessage}
+          onDismiss={() => setStatusMessage(null)}
+        />
+      )}
 
       {error && <ErrorBanner message={error} />}
 
@@ -147,6 +165,7 @@ export function AdminPanelTab() {
                           onClick={() =>
                             void handleToggleTrusted(
                               user._id,
+                              user.displayName,
                               !user.isTrustedLender
                             )
                           }
@@ -226,7 +245,9 @@ export function AdminPanelTab() {
                             <button
                               type="button"
                               disabled={isRemoving}
-                              onClick={() => void handleRemoveListing(tool._id)}
+                              onClick={() =>
+                                void handleRemoveListing(tool._id, tool.name)
+                              }
                               className="rounded-lg bg-[#B91C1C] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#991B1B] disabled:opacity-50"
                             >
                               {isRemoving ? "Removing..." : "Confirm"}

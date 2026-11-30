@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Check, X } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
-import { extractErrorMessage } from "../lib/constants";
+import { extractErrorMessage, sortLoansByPriority } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
 import { LoanCardShell } from "./LoanCardShell";
+import { StatusBanner } from "./StatusBanner";
 
 export function IncomingRequestsTab() {
   const requests = useAppQuery(api.loans.listIncomingRequests, {});
@@ -38,18 +39,13 @@ export function IncomingRequestsTab() {
   }
 
   const visibleRequests = requests
-    ? [...requests]
-        .filter((loan) =>
+    ? sortLoansByPriority(
+        requests.filter((loan) =>
           filterMode === "active"
             ? loan.status === "pending" || loan.status === "approved"
             : true
         )
-        .sort((a, b) => {
-          const priority = (item: typeof a) =>
-            item.isOverdue ? 0 : item.status === "pending" ? 1 : item.status === "approved" ? 2 : 3;
-          const diff = priority(a) - priority(b);
-          return diff !== 0 ? diff : b.createdAt - a.createdAt;
-        })
+      )
     : undefined;
 
   return (
@@ -101,22 +97,10 @@ export function IncomingRequestsTab() {
       </div>
 
       {statusMessage && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#15803D]"
-        >
-          <div className="flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{statusMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusMessage(null)}
-            className="text-xs font-semibold underline hover:no-underline"
-          >
-            Dismiss
-          </button>
-        </div>
+        <StatusBanner
+          message={statusMessage}
+          onDismiss={() => setStatusMessage(null)}
+        />
       )}
 
       {error && <ErrorBanner message={error} />}

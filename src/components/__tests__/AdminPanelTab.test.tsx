@@ -70,6 +70,9 @@ const mockEvents = [
   },
 ];
 
+const mockSetTrusted = vi.fn();
+const mockRemoveTool = vi.fn();
+
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) => {
     const name = getFunctionName(fn);
@@ -79,7 +82,10 @@ vi.mock("convex/react", () => ({
     if (name === "admin:listAutomationEvents") return mockEvents;
     return undefined;
   },
-  useMutation: () => vi.fn(),
+  useMutation: (fn: FunctionReference<"mutation">) =>
+    getFunctionName(fn) === "admin:setTrustedLender"
+      ? mockSetTrusted
+      : mockRemoveTool,
 }));
 
 let container: HTMLDivElement;
@@ -88,6 +94,10 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
     true;
+  mockSetTrusted.mockReset();
+  mockRemoveTool.mockReset();
+  mockSetTrusted.mockResolvedValue("u1");
+  mockRemoveTool.mockResolvedValue("t1");
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -129,5 +139,21 @@ describe("AdminPanelTab", () => {
 
     expect(failuresBtn.getAttribute("aria-pressed")).toBe("false");
     expect(container.textContent).toContain("Sent approval webhook");
+
+    // Toggle Trusted Lender and verify StatusBanner confirmation
+    const revokeBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("Revoke Trusted")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      revokeBtn.click();
+    });
+
+    expect(mockSetTrusted).toHaveBeenCalledWith({
+      userId: "u1",
+      isTrustedLender: false,
+    });
+    expect(container.textContent).toContain(
+      "Revoked Trusted Lender badge from Maya Chen."
+    );
   });
 });

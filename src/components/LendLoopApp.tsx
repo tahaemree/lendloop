@@ -121,7 +121,7 @@ export function LendLoopApp() {
                 href="/demo"
                 className="font-medium text-[#1C1917] underline underline-offset-4 hover:text-[#C2410C]"
               >
-                Explore Interactive UI Demo →
+                Explore Interactive UI Demo
               </Link>
             </Show>
           </Suspense>

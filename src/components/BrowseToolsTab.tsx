@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { api } from "../lib/convex";
 import { useAppQuery } from "../lib/convex-hooks";
 import { TOOL_CATEGORIES, type ToolCategory } from "../lib/constants";
 import { BorrowModal, type BorrowModalTool } from "./BorrowModal";
+import { StatusBanner } from "./StatusBanner";
 import {
   AvailabilityBadge,
   CategoryBadge,
@@ -111,22 +112,10 @@ export function BrowseToolsTab() {
       </div>
 
       {successMessage && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-4 py-3 text-sm text-[#15803D]"
-        >
-          <div className="flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{successMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSuccessMessage(null)}
-            className="text-xs font-semibold underline hover:no-underline"
-          >
-            Dismiss
-          </button>
-        </div>
+        <StatusBanner
+          message={successMessage}
+          onDismiss={() => setSuccessMessage(null)}
+        />
       )}
 
       <div className="flex items-baseline justify-between">

@@ -641,6 +641,11 @@ export function DemoStoreProvider({
         case "tools:update": {
           if (!currentUser) throw new Error("Sign in required.");
           const toolId = args.toolId as Id<"tools">;
+          const tool = state.tools.find((t) => t._id === toolId && !t.deletedAt);
+          if (!tool) throw new Error("Tool not found.");
+          if (tool.ownerId !== currentUser._id) {
+            throw new Error("Only the tool owner can edit this tool.");
+          }
           const name = String(args.name ?? "").trim();
           const description = String(args.description ?? "").trim();
           if (name.length < 2 || name.length > 80) {
@@ -672,24 +677,48 @@ export function DemoStoreProvider({
         case "tools:remove": {
           if (!currentUser) throw new Error("Sign in required.");
           const toolId = args.toolId as Id<"tools">;
+          const tool = state.tools.find((t) => t._id === toolId && !t.deletedAt);
+          if (!tool) throw new Error("Tool not found.");
+          if (tool.ownerId !== currentUser._id && currentUser.role !== "admin") {
+            throw new Error("Only the tool owner or an admin can delete this tool.");
+          }
           const hasApproved = state.loans.some(
             (l) => l.toolId === toolId && l.status === "approved"
           );
           if (hasApproved) {
-            throw new Error(
-              "Cannot remove a tool with an active approved loan. Mark it returned first."
-            );
+            throw new Error("Cannot remove a tool with an active approved loan.");
           }
+          const pendingForTool = state.loans.filter(
+            (l) => l.toolId === toolId && l.status === "pending"
+          );
+          const declinedEvents: DemoAutomationEvent[] = pendingForTool.map(
+            (loan, idx) => {
+              const evtId =
+                `demo_evt_${state.nextIdCounter + idx}` as Id<"automationEvents">;
+              return {
+                _id: evtId,
+                loanId: loan._id,
+                eventType: "request_declined",
+                idempotencyKey: `request_declined:${loan._id}`,
+                source: "convex",
+                deliveryStatus: "sent",
+                summary: `Request declined because ${tool.name} was removed`,
+                createdAt: now,
+              };
+            }
+          );
           setState((prev) => ({
             ...prev,
+            nextIdCounter: prev.nextIdCounter + pendingForTool.length,
             tools: prev.tools.map((t) =>
               t._id === toolId ? { ...t, deletedAt: now, updatedAt: now } : t
             ),
             loans: prev.loans.map((l) =>
               l.toolId === toolId && l.status === "pending"
-                ? { ...l, status: "cancelled", updatedAt: now }
+                ? { ...l, status: "declined", updatedAt: now }
                 : l
             ),
+            automationEvents: [...declinedEvents, ...prev.automationEvents],
           }));
           return toolId;
         }
@@ -788,8 +817,17 @@ export function DemoStoreProvider({
           if (!currentUser) throw new Error("Sign in required.");
           const loanId = args.loanId as Id<"loans">;
           const loan = state.loans.find((l) => l._id === loanId);
-          if (!loan || loan.status !== "pending") {
+          if (!loan) throw new Error("Loan request not found.");
+          if (loan.ownerId !== currentUser._id) {
+            throw new Error("Only the tool owner can approve this request.");
+          }
+          if (loan.status !== "pending") {
             throw new Error("Only pending requests can be approved.");
+          }
+          if (loan.endDate < todayUTC) {
+            throw new Error(
+              "Cannot approve a request whose return date has already passed."
+            );
           }
 
           const approvedLoans = state.loans.filter(
@@ -849,7 +887,11 @@ export function DemoStoreProvider({
           if (!currentUser) throw new Error("Sign in required.");
           const loanId = args.loanId as Id<"loans">;
           const loan = state.loans.find((l) => l._id === loanId);
-          if (!loan || loan.status !== "pending") {
+          if (!loan) throw new Error("Loan request not found.");
+          if (loan.ownerId !== currentUser._id) {
+            throw new Error("Only the tool owner can decline this request.");
+          }
+          if (loan.status !== "pending") {
             throw new Error("Only pending requests can be declined.");
           }
           const evtId =
@@ -881,7 +923,11 @@ export function DemoStoreProvider({
           if (!currentUser) throw new Error("Sign in required.");
           const loanId = args.loanId as Id<"loans">;
           const loan = state.loans.find((l) => l._id === loanId);
-          if (!loan || loan.status !== "pending") {
+          if (!loan) throw new Error("Loan request not found.");
+          if (loan.borrowerId !== currentUser._id) {
+            throw new Error("Only the borrower can cancel this request.");
+          }
+          if (loan.status !== "pending") {
             throw new Error("Only pending requests can be cancelled.");
           }
           setState((prev) => ({
@@ -897,7 +943,11 @@ export function DemoStoreProvider({
           if (!currentUser) throw new Error("Sign in required.");
           const loanId = args.loanId as Id<"loans">;
           const loan = state.loans.find((l) => l._id === loanId);
-          if (!loan || loan.status !== "approved") {
+          if (!loan) throw new Error("Loan not found.");
+          if (loan.ownerId !== currentUser._id) {
+            throw new Error("Only the tool owner can mark this loan returned.");
+          }
+          if (loan.status !== "approved") {
             throw new Error("Only approved loans can be marked returned.");
           }
           const evtId =
@@ -937,6 +987,10 @@ export function DemoStoreProvider({
             throw new Error("Admin privileges required.");
           }
           const userId = args.userId as Id<"users">;
+          const targetUser = state.users.find((u) => u._id === userId);
+          if (!targetUser) {
+            throw new Error("User not found.");
+          }
           const isTrustedLender = Boolean(args.isTrustedLender);
           setState((prev) => ({
             ...prev,

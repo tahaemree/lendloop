@@ -21,13 +21,16 @@ function validateToolFields(nameInput: string, descriptionInput: string) {
       message: `Tool name must be between ${MIN_NAME_LENGTH} and ${MAX_NAME_LENGTH} characters.`,
     });
   }
-  if (
-    description.length < MIN_DESCRIPTION_LENGTH ||
-    description.length > MAX_DESCRIPTION_LENGTH
-  ) {
+  if (description.length < MIN_DESCRIPTION_LENGTH) {
     throw new ConvexError({
       code: "VALIDATION_ERROR",
-      message: `Tool description must be between ${MIN_DESCRIPTION_LENGTH} and ${MAX_DESCRIPTION_LENGTH} characters.`,
+      message: `Tool description must be at least ${MIN_DESCRIPTION_LENGTH} characters.`,
+    });
+  }
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    throw new ConvexError({
+      code: "VALIDATION_ERROR",
+      message: `Tool description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters.`,
     });
   }
 

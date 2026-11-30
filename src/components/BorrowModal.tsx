@@ -248,7 +248,9 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
 
         {hasValidRange && (
           <p className="font-mono text-xs tabular-nums text-[#57534E]">
-            {loanDays}-day loan · 30-day max
+            {spanDays === 0
+              ? "Same-day loan · max 30-day span"
+              : `${loanDays} days (${spanDays}-day span · 30-day max)`}
           </p>
         )}
 

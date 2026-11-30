@@ -122,7 +122,7 @@ function DemoShell() {
         {demo.persona === "public" ? (
           <DemoPublicView onSignIn={() => demo.setPersona("maya")} />
         ) : (
-          <AuthenticatedWorkspace />
+          <AuthenticatedWorkspace key={demo.persona} />
         )}
       </main>
 

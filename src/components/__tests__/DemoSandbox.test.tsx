@@ -44,6 +44,79 @@ describe("DemoSandbox", () => {
     expect(container.textContent).toContain("Welcome back, Samira Patel");
     expect(container.textContent).toContain("Admin Panel");
 
+    // Select My Listings tab as Samira, then switch back to Maya — key={demo.persona} resets active tab to All Tools
+    const myListingsTab = Array.from(
+      container.querySelectorAll('[role="tab"]')
+    ).find((tab) => tab.textContent === "My Listings") as HTMLButtonElement;
+    await act(async () => {
+      myListingsTab.click();
+    });
+    expect(myListingsTab.getAttribute("aria-selected")).toBe("true");
+
+    const mayaBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("Maya Chen")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      mayaBtn.click();
+    });
+    const allToolsTab = Array.from(
+      container.querySelectorAll('[role="tab"]')
+    ).find((tab) => tab.textContent === "All Tools") as HTMLButtonElement;
+    expect(allToolsTab.getAttribute("aria-selected")).toBe("true");
+
+    // Verify tool removal declines pending loan cleanly and Reset Demo Data restores it
+    const mayaListingsTab = Array.from(
+      container.querySelectorAll('[role="tab"]')
+    ).find((tab) => tab.textContent === "My Listings") as HTMLButtonElement;
+    await act(async () => {
+      mayaListingsTab.click();
+    });
+    const drillCard = Array.from(container.querySelectorAll("li")).find((li) =>
+      li.textContent?.includes("DeWalt 20V Cordless Hammer Drill")
+    ) as HTMLLIElement;
+    const drillDeleteBtn = Array.from(
+      drillCard.querySelectorAll("button")
+    ).find((btn) => btn.textContent?.includes("Delete")) as HTMLButtonElement;
+    await act(async () => {
+      drillDeleteBtn.click();
+    });
+    const confirmDeleteBtn = Array.from(
+      drillCard.querySelectorAll("button")
+    ).find((btn) => btn.textContent === "Confirm delete") as HTMLButtonElement;
+    await act(async () => {
+      confirmDeleteBtn.click();
+    });
+    expect(container.textContent).toContain(
+      'Removed "DeWalt 20V Cordless Hammer Drill" from neighborhood listings.'
+    );
+
+    // Check Incoming Requests (All) shows the pending request was marked Declined (not Cancelled)
+    const incomingTab = Array.from(
+      container.querySelectorAll('[role="tab"]')
+    ).find((tab) =>
+      tab.textContent?.includes("Incoming Requests")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      incomingTab.click();
+    });
+    const allFilterBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "All"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      allFilterBtn.click();
+    });
+    expect(container.textContent).toContain("DeWalt 20V Cordless Hammer Drill");
+    expect(container.textContent).toContain("Declined");
+
+    // Reset Demo Data restores the removed tool
+    const resetBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("Reset Demo Data")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      resetBtn.click();
+    });
+    expect(container.textContent).toContain("Pending");
+
     // Switch to Public signed-out persona
     const publicBtn = Array.from(container.querySelectorAll("button")).find(
       (btn) => btn.textContent?.includes("Public (Signed-out)")
