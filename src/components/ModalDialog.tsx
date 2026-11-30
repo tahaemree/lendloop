@@ -27,19 +27,35 @@ export function ModalDialog({
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const disabledRef = useRef(disabled);
 
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
 
   useEffect(() => {
+    disabledRef.current = disabled;
+  }, [disabled]);
+
+  useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
+    if (dialogRef.current) {
+      const initialFocusTarget =
+        dialogRef.current.querySelector<HTMLElement>("[data-autofocus]") ??
+        dialogRef.current.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      if (initialFocusTarget) {
+        initialFocusTarget.focus();
+      } else {
+        dialogRef.current.focus();
+      }
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (!disabled) {
+        if (!disabledRef.current) {
           onCloseRef.current();
         }
         return;
@@ -80,7 +96,7 @@ export function ModalDialog({
         previouslyFocused.focus();
       }
     };
-  }, [disabled]);
+  }, []);
 
   return (
     <div

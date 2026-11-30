@@ -116,7 +116,7 @@ export function ToolFormModal({
             id="tool-name"
             type="text"
             required
-            autoFocus
+            data-autofocus
             maxLength={80}
             value={name}
             onChange={(event) => setName(event.target.value)}

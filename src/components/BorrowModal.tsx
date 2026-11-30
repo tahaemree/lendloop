@@ -172,7 +172,7 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
               id="borrow-start-date"
               type="date"
               required
-              autoFocus
+              data-autofocus
               min={minDate}
               value={startDate}
               onChange={(event) => {
