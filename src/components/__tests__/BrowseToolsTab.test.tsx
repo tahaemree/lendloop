@@ -95,9 +95,10 @@ afterEach(async () => {
 });
 
 describe("BrowseToolsTab", () => {
-  it("renders badges and ownership controls, updates query filters, and clears empty filters", async () => {
+  it("renders badges, inline booked window, search clear button, and Manage listing shortcut", async () => {
+    const onManageListings = vi.fn();
     await act(async () => {
-      root.render(<BrowseToolsTab />);
+      root.render(<BrowseToolsTab onManageListings={onManageListings} />);
     });
 
     expect(container.textContent).toContain("Makita Circular Saw");
@@ -109,7 +110,16 @@ describe("BrowseToolsTab", () => {
 
     expect(container.textContent).toContain("Cast Iron Dutch Oven");
     expect(container.textContent).toContain("Checked out today");
-    expect(container.textContent).toContain("Your listing");
+    expect(container.textContent).toContain("Booked 2026-12-01 → 2026-12-03");
+
+    const manageBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent === "Manage listing"
+    ) as HTMLButtonElement;
+    expect(manageBtn).toBeTruthy();
+    await act(async () => {
+      manageBtn.click();
+    });
+    expect(onManageListings).toHaveBeenCalledTimes(1);
 
     // Click Garden category pill
     const gardenBtn = Array.from(container.querySelectorAll("button")).find(
@@ -137,7 +147,7 @@ describe("BrowseToolsTab", () => {
       search: undefined,
     });
 
-    // Type search text and simulate empty filtered results
+    // Type search text -> Clear search button appears -> clicking it clears search
     mockToolsResult = [];
     const searchInput = container.querySelector(
       "#tool-search"
@@ -151,6 +161,15 @@ describe("BrowseToolsTab", () => {
       onlyAvailable: true,
       search: "chainsaw",
     });
+
+    const clearSearchBtn = container.querySelector(
+      'button[aria-label="Clear search"]'
+    ) as HTMLButtonElement;
+    expect(clearSearchBtn).toBeTruthy();
+    await act(async () => {
+      clearSearchBtn.click();
+    });
+    expect(searchInput.value).toBe("");
     expect(container.textContent).toContain("No matching tools found");
 
     const clearBtn = Array.from(container.querySelectorAll("button")).find(

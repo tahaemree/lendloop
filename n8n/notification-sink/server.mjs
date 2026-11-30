@@ -6,28 +6,40 @@ export const MAX_STORED = 50;
 export const MAX_BODY_BYTES = 64 * 1024;
 export const REQUEST_TIMEOUT_MS = 10_000;
 
+export function stripControlChars(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001F\u007F]/g, "");
+}
+
 export function maskEmail(email) {
   if (typeof email !== "string" || !email.includes("@")) {
     return null;
   }
-  const [local, domain] = email.split("@");
+  const cleaned = stripControlChars(email).trim();
+  const [local, domain] = cleaned.split("@");
   if (!local || !domain) return null;
   const visible = local.slice(0, 1);
   return `${visible}***@${domain}`;
 }
 
+function cleanStringField(value, maxLen) {
+  if (typeof value !== "string") return null;
+  const cleaned = stripControlChars(value);
+  return maxLen ? cleaned.slice(0, maxLen) : cleaned;
+}
+
 function toSummary(payload) {
   return {
     receivedAt: new Date().toISOString(),
-    eventType: typeof payload.eventType === "string" ? payload.eventType : "unknown",
-    loanId: typeof payload.loanId === "string" ? payload.loanId : null,
-    toolName: typeof payload.toolName === "string" ? payload.toolName : null,
-    recipientRole: typeof payload.recipientRole === "string" ? payload.recipientRole : null,
+    eventType: cleanStringField(payload.eventType, 80) ?? "unknown",
+    loanId: cleanStringField(payload.loanId, 128),
+    toolName: cleanStringField(payload.toolName, 120),
+    recipientRole: cleanStringField(payload.recipientRole, 40),
     recipientMaskedEmail: maskEmail(payload.recipientEmail ?? payload.borrowerEmail ?? null),
-    idempotencyKey: typeof payload.idempotencyKey === "string" ? payload.idempotencyKey : null,
-    channel: typeof payload.channel === "string" ? payload.channel : "notification",
-    subject: typeof payload.subject === "string" ? payload.subject.slice(0, 160) : null,
-    message: typeof payload.message === "string" ? payload.message.slice(0, 240) : null,
+    idempotencyKey: cleanStringField(payload.idempotencyKey, 160),
+    channel: cleanStringField(payload.channel, 40) ?? "notification",
+    subject: cleanStringField(payload.subject, 160),
+    message: cleanStringField(payload.message, 240),
   };
 }
 
@@ -35,6 +47,8 @@ function sendJson(res, status, data, extraHeaders = {}, onFinish) {
   if (res.writableEnded) return;
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
     ...extraHeaders,
   });
   res.end(JSON.stringify(data, null, 2), onFinish);
@@ -44,7 +58,12 @@ export function createNotificationServer() {
   const deliveries = [];
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    let url;
+    try {
+      url = new URL(req.url ?? "/", `http://${req.headers.host || "localhost"}`);
+    } catch {
+      return sendJson(res, 400, { ok: false, error: "Invalid request URL or Host header" });
+    }
 
     if (req.method === "GET" && url.pathname === "/health") {
       return sendJson(res, 200, { ok: true, service: "lendloop-notification-sink" });
@@ -63,6 +82,21 @@ export function createNotificationServer() {
     }
 
     if (req.method === "POST" && url.pathname === "/notify") {
+      const contentLengthHeader = req.headers["content-length"];
+      if (typeof contentLengthHeader === "string" && /^\d+$/.test(contentLengthHeader.trim())) {
+        const declaredBytes = Number(contentLengthHeader.trim());
+        if (Number.isFinite(declaredBytes) && declaredBytes > MAX_BODY_BYTES) {
+          req.pause();
+          sendJson(
+            res,
+            413,
+            { ok: false, error: "Payload too large" },
+            { Connection: "close" },
+          );
+          return;
+        }
+      }
+
       let totalBytes = 0;
       let oversized = false;
       let responded = false;
@@ -83,9 +117,6 @@ export function createNotificationServer() {
             413,
             { ok: false, error: "Payload too large" },
             { Connection: "close" },
-            () => {
-              req.destroy();
-            },
           );
           return;
         }
@@ -141,6 +172,14 @@ if (
 ) {
   const port = Number(process.env.PORT || 4000);
   const server = createNotificationServer();
+  const shutdown = (signal) => {
+    console.log(`Received ${signal}, closing notification-sink server...`);
+    server.close(() => {
+      process.exit(0);
+    });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
   server.listen(port, "0.0.0.0", () => {
     console.log(`LendLoop local notification-sink listening on port ${port}`);
   });

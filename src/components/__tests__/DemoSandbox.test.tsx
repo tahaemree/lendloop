@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DemoStoreContext,
+  DemoStoreProvider,
+  type DemoStoreValue,
+} from "../../lib/demo-store";
 import { DemoSandbox } from "../DemoSandbox";
 
 let container: HTMLDivElement;
@@ -139,5 +144,49 @@ describe("DemoSandbox", () => {
     });
 
     expect(container.textContent).toContain("Welcome back, Maya Chen");
+  });
+
+  it("allows admins to mark another owner's approved loan returned and handles sequential mutations without stale state", async () => {
+    let storeApi: DemoStoreValue | null = null;
+
+    function StoreProbe() {
+      storeApi = useContext(DemoStoreContext);
+      return null;
+    }
+
+    await act(async () => {
+      root.render(
+        <DemoStoreProvider initialPersona="samira">
+          <StoreProbe />
+        </DemoStoreProvider>
+      );
+    });
+
+    expect(storeApi).not.toBeNull();
+
+    await act(async () => {
+      await storeApi!.runMutation("loans:markReturned", {
+        loanId: "demo_loan_overdue",
+      });
+      await storeApi!.runMutation("tools:create", {
+        name: "Bosch Laser Level",
+        category: "power_tools",
+        condition: "like_new",
+        description: "Self-leveling cross-line laser level.",
+      });
+    });
+
+    const allLoans = storeApi!.runQuery("admin:listAllLoans", {}) as Array<{
+      _id: string;
+      status: string;
+    }>;
+    expect(
+      allLoans.find((l) => l._id === "demo_loan_overdue")?.status
+    ).toBe("returned");
+
+    const myTools = storeApi!.runQuery("tools:listMine", {}) as Array<{
+      name: string;
+    }>;
+    expect(myTools.some((t) => t.name === "Bosch Laser Level")).toBe(true);
   });
 });

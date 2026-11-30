@@ -3,6 +3,13 @@ services:
     build:
       context: ./n8n/notification-sink
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
     ports:
       - "127.0.0.1:4000:4000"
     environment:
@@ -17,6 +24,12 @@ services:
   n8n:
     image: n8nio/n8n:2.50.5
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
     ports:
       - "127.0.0.1:5678:5678"
     environment:

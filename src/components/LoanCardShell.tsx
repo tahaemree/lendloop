@@ -5,7 +5,7 @@ import { AutomationBadge, LoanStatusBadge } from "./StatusBadges";
 
 interface LoanCardShellProps {
   toolName: string;
-  status: LoanStatus | string;
+  status: LoanStatus;
   isOverdue: boolean;
   overdueMessage: string;
   startDate: string;

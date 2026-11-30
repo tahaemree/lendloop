@@ -120,7 +120,12 @@ export function AdminPanelTab() {
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
         <div className="border-b border-[#E7E5E4] px-5 py-4">
           <h3 className="text-sm font-semibold text-[#1C1917]">
-            Members &amp; Trusted Lenders
+            Members &amp; Trusted Lenders{" "}
+            {users !== undefined && (
+              <span className="font-mono text-xs font-normal tabular-nums text-[#57534E]">
+                ({users.length})
+              </span>
+            )}
           </h3>
         </div>
         {users === undefined ? (
@@ -199,7 +204,12 @@ export function AdminPanelTab() {
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
         <div className="border-b border-[#E7E5E4] px-5 py-4">
           <h3 className="text-sm font-semibold text-[#1C1917]">
-            Tool Listing Moderation
+            Tool Listing Moderation{" "}
+            {allTools !== undefined && (
+              <span className="font-mono text-xs font-normal tabular-nums text-[#57534E]">
+                ({allTools.length})
+              </span>
+            )}
           </h3>
         </div>
         {allTools === undefined ? (
@@ -284,7 +294,14 @@ export function AdminPanelTab() {
       {/* 3. All Loans */}
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
         <div className="border-b border-[#E7E5E4] px-5 py-4">
-          <h3 className="text-sm font-semibold text-[#1C1917]">All Loans</h3>
+          <h3 className="text-sm font-semibold text-[#1C1917]">
+            All Loans{" "}
+            {allLoans !== undefined && (
+              <span className="font-mono text-xs font-normal tabular-nums text-[#57534E]">
+                ({allLoans.length})
+              </span>
+            )}
+          </h3>
         </div>
         {allLoans === undefined ? (
           <TableSkeleton label="Loading loans" />
@@ -339,7 +356,18 @@ export function AdminPanelTab() {
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4">
           <h3 className="text-sm font-semibold text-[#1C1917]">
-            Automation Events Log (n8n Webhooks &amp; Reminders)
+            Automation Events Log (n8n Webhooks &amp; Reminders){" "}
+            {automationEvents !== undefined && (() => {
+              const failedCount = automationEvents.filter(
+                (event) => event.deliveryStatus === "failed"
+              ).length;
+              return (
+                <span className="font-mono text-xs font-normal tabular-nums text-[#57534E]">
+                  ({automationEvents.length}
+                  {failedCount > 0 ? ` · ${failedCount} failed` : ""})
+                </span>
+              );
+            })()}
           </h3>
           <button
             type="button"

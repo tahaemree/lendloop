@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { api } from "../lib/convex";
 import { useAppQuery } from "../lib/convex-hooks";
 import { TOOL_CATEGORIES, type ToolCategory } from "../lib/constants";
@@ -14,7 +14,11 @@ import {
   TrustedLenderBadge,
 } from "./StatusBadges";
 
-export function BrowseToolsTab() {
+interface BrowseToolsTabProps {
+  onManageListings?: () => void;
+}
+
+export function BrowseToolsTab({ onManageListings }: BrowseToolsTabProps) {
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<
     ToolCategory | "all"
@@ -58,8 +62,18 @@ export function BrowseToolsTab() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search drills, ladders, camp stoves..."
-              className="w-full rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] py-2 pr-3 pl-9 text-sm text-[#1C1917] placeholder:text-[#78716C]"
+              className="w-full rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] py-2 pr-9 pl-9 text-sm text-[#1C1917] placeholder:text-[#78716C]"
             />
+            {search.length > 0 && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-[#78716C] transition-colors hover:bg-[#E7E5E4]/60 hover:text-[#1C1917]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <label className="inline-flex cursor-pointer items-center gap-2.5 self-start rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] px-3 py-2 text-sm font-medium text-[#1C1917] sm:self-auto">
@@ -209,13 +223,13 @@ export function BrowseToolsTab() {
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-2">
+                <div className="mt-3 flex items-center justify-between gap-3">
                   {tool.activeApprovedRanges.length > 0 ? (
-                    <span className="font-mono text-xs tabular-nums text-[#57534E]">
-                      {tool.activeApprovedRanges.length} booked{" "}
-                      {tool.activeApprovedRanges.length === 1
-                        ? "window"
-                        : "windows"}
+                    <span className="min-w-0 font-mono text-[11px] leading-4 tabular-nums text-[#57534E]">
+                      Booked {tool.activeApprovedRanges[0].startDate} →{" "}
+                      {tool.activeApprovedRanges[0].endDate}
+                      {tool.activeApprovedRanges.length > 1 &&
+                        ` (+${tool.activeApprovedRanges.length - 1} more)`}
                     </span>
                   ) : (
                     <span className="text-xs text-[#57534E]">
@@ -224,14 +238,18 @@ export function BrowseToolsTab() {
                   )}
 
                   {tool.isOwnTool ? (
-                    <span className="rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#57534E]">
-                      Your listing
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onManageListings?.()}
+                      className="shrink-0 whitespace-nowrap rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#F5F4F0]"
+                    >
+                      Manage listing
+                    </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setBorrowingTool(tool)}
-                      className="rounded-lg bg-[#C2410C] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9A3412]"
+                      className="shrink-0 whitespace-nowrap rounded-lg bg-[#C2410C] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9A3412]"
                     >
                       Request to Borrow
                     </button>

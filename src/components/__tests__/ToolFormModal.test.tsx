@@ -72,6 +72,8 @@ describe("ToolFormModal", () => {
     ) as HTMLTextAreaElement;
     const form = container.querySelector("form") as HTMLFormElement;
 
+    expect(nameInput.maxLength).toBe(80);
+    expect(container.textContent).toContain("0/80");
     expect(descInput.maxLength).toBe(500);
     expect(container.textContent).toContain("0/500");
 
@@ -80,6 +82,7 @@ describe("ToolFormModal", () => {
       setInputValue(nameInput, "  Hammer Drill  ");
       setInputValue(descInput, "ok");
     });
+    expect(container.textContent).toContain("16/80");
     expect(container.textContent).toContain("2/500");
 
     await act(async () => {

@@ -106,12 +106,17 @@ export function ToolFormModal({
     >
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
         <div>
-          <label
-            htmlFor="tool-name"
-            className="block text-xs font-medium text-[#1C1917]"
-          >
-            Tool name
-          </label>
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="tool-name"
+              className="block text-xs font-medium text-[#1C1917]"
+            >
+              Tool name
+            </label>
+            <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
+              {name.length}/80
+            </span>
+          </div>
           <input
             id="tool-name"
             type="text"

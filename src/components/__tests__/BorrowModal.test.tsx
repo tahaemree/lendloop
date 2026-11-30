@@ -113,6 +113,17 @@ describe("BorrowModal", () => {
       "Borrow window cannot exceed 30 days."
     );
     expect(submitBtn.disabled).toBe(true);
+
+    // Trigger live past-date warning
+    await act(async () => {
+      setInputValue(startInput, "2026-11-30");
+      setInputValue(endInput, "2026-12-02");
+    });
+
+    expect(container.textContent).toContain(
+      "Start date cannot be in the past."
+    );
+    expect(submitBtn.disabled).toBe(true);
     expect(mockRequestBorrow).not.toHaveBeenCalled();
   });
 

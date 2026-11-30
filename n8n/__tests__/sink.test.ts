@@ -1,15 +1,18 @@
 import http from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   createNotificationServer,
   MAX_BODY_BYTES,
   maskEmail,
+  stripControlChars,
 } from "../notification-sink/server.mjs";
 
 async function startTestServer(): Promise<{
   server: http.Server;
   baseUrl: string;
+  port: number;
 }> {
   const server = createNotificationServer();
   await new Promise<void>((resolve) => {
@@ -19,6 +22,7 @@ async function startTestServer(): Promise<{
   return {
     server,
     baseUrl: `http://127.0.0.1:${addr.port}`,
+    port: addr.port,
   };
 }
 
@@ -33,19 +37,22 @@ describe("notification-sink HTTP server", () => {
     }
   });
 
-  it("masks email addresses safely without leaking the local part", () => {
+  it("masks email addresses safely and strips ASCII control chars", () => {
     expect(maskEmail("alice@example.com")).toBe("a***@example.com");
     expect(maskEmail("b@sub.domain.org")).toBe("b***@sub.domain.org");
     expect(maskEmail(null)).toBeNull();
     expect(maskEmail("invalid")).toBeNull();
+    expect(stripControlChars("Hello\r\n\u0000\u001bWorld\u007f")).toBe("HelloWorld");
   });
 
-  it("handles /health, POST /notify, GET /notifications masking, and DELETE /notifications", async () => {
+  it("handles /health, POST /notify, GET /notifications masking, security headers, and DELETE /notifications", async () => {
     const { server, baseUrl } = await startTestServer();
     activeServer = server;
 
     const healthRes = await fetch(`${baseUrl}/health`);
     expect(healthRes.status).toBe(200);
+    expect(healthRes.headers.get("cache-control")).toBe("no-store");
+    expect(healthRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await healthRes.json()).toEqual({
       ok: true,
       service: "lendloop-notification-sink",
@@ -55,17 +62,19 @@ describe("notification-sink HTTP server", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        eventType: "request_approved",
+        eventType: "request_approved\n",
         loanId: "loan_101",
-        toolName: "Miter Saw",
-        recipientRole: "borrower",
+        toolName: "Miter\u0000 Saw",
+        recipientRole: "borrower\r",
         recipientEmail: "neighbor@example.com",
         idempotencyKey: "loan_101:request_approved",
-        subject: "Borrow request approved: Miter Saw",
-        message: "Approved for Dec 2-4",
+        subject: "Borrow request approved:\u001b Miter Saw",
+        message: "Approved\n for Dec 2-4\u007f",
       }),
     });
     expect(notifyRes.status).toBe(200);
+    expect(notifyRes.headers.get("cache-control")).toBe("no-store");
+    expect(notifyRes.headers.get("x-content-type-options")).toBe("nosniff");
     expect(await notifyRes.json()).toEqual({
       ok: true,
       received: true,
@@ -79,7 +88,14 @@ describe("notification-sink HTTP server", () => {
       notifications: Array<Record<string, unknown>>;
     };
     expect(listData.count).toBe(1);
-    expect(listData.notifications[0].recipientMaskedEmail).toBe("n***@example.com");
+    expect(listData.notifications[0]).toMatchObject({
+      eventType: "request_approved",
+      toolName: "Miter Saw",
+      recipientRole: "borrower",
+      recipientMaskedEmail: "n***@example.com",
+      subject: "Borrow request approved: Miter Saw",
+      message: "Approved for Dec 2-4",
+    });
     expect(JSON.stringify(listData)).not.toContain("neighbor@example.com");
 
     const delRes = await fetch(`${baseUrl}/notifications`, { method: "DELETE" });
@@ -89,6 +105,28 @@ describe("notification-sink HTTP server", () => {
       count: number;
     };
     expect(afterDel.count).toBe(0);
+  });
+
+  it("returns 400 on malformed Host header without crashing", async () => {
+    const { server, port, baseUrl } = await startTestServer();
+    activeServer = server;
+
+    const rawResponse = await new Promise<string>((resolve, reject) => {
+      const socket = net.connect(port, "127.0.0.1", () => {
+        socket.write("GET /health HTTP/1.1\r\nHost: bad host:invalid\r\nConnection: close\r\n\r\n");
+      });
+      const chunks: Buffer[] = [];
+      socket.on("data", (chunk) => chunks.push(chunk));
+      socket.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+      socket.on("error", reject);
+    });
+
+    expect(rawResponse).toContain("400 Bad Request");
+    expect(rawResponse).toContain("Invalid request URL or Host header");
+
+    // Verify server remained alive for subsequent valid requests
+    const followUp = await fetch(`${baseUrl}/health`);
+    expect(followUp.status).toBe(200);
   });
 
   it("returns 400 on invalid JSON or non-object payloads", async () => {
@@ -115,7 +153,44 @@ describe("notification-sink HTTP server", () => {
     });
   });
 
-  it("flushes a clean 413 JSON response when payload exceeds MAX_BODY_BYTES", async () => {
+  it("immediately rejects declared Content-Length > MAX_BODY_BYTES with 413", async () => {
+    const { server, baseUrl } = await startTestServer();
+    activeServer = server;
+
+    const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const url = new URL(`${baseUrl}/notify`);
+      const req = http.request(
+        {
+          hostname: url.hostname,
+          port: url.port,
+          path: url.pathname,
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": String(MAX_BODY_BYTES + 1024),
+          },
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () => {
+            resolve({
+              status: response.statusCode ?? 0,
+              body: Buffer.concat(chunks).toString("utf8"),
+            });
+          });
+        },
+      );
+      req.on("error", () => {});
+      req.on("timeout", () => reject(new Error("Timed out waiting for Content-Length 413")));
+      req.end("{}");
+    });
+
+    expect(res.status).toBe(413);
+    expect(JSON.parse(res.body)).toEqual({ ok: false, error: "Payload too large" });
+  });
+
+  it("flushes a clean 413 JSON response when chunked payload exceeds MAX_BODY_BYTES", async () => {
     const { server, baseUrl } = await startTestServer();
     activeServer = server;
 
@@ -132,7 +207,10 @@ describe("notification-sink HTTP server", () => {
           port: url.port,
           path: url.pathname,
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "Transfer-Encoding": "chunked",
+          },
         },
         (response) => {
           const chunks: Buffer[] = [];
@@ -145,11 +223,11 @@ describe("notification-sink HTTP server", () => {
           });
         },
       );
-      req.on("error", () => {
-        // Expected if socket closes right after 413 flush while writing trailing bytes
-      });
+      req.on("error", () => {});
       req.on("timeout", () => reject(new Error("Timed out waiting for 413")));
-      req.end(oversizedPayload);
+      const half = Math.floor(oversizedPayload.length / 2);
+      req.write(oversizedPayload.slice(0, half));
+      req.end(oversizedPayload.slice(half));
     });
 
     expect(res.status).toBe(413);

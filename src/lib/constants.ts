@@ -21,6 +21,22 @@ export type LoanStatus =
   | "cancelled"
   | "returned";
 
+export type AutomationEventType =
+  | "request_created"
+  | "request_approved"
+  | "request_declined"
+  | "loan_returned"
+  | "overdue_reminder_sent"
+  | "automation_failed";
+
+export type AutomationSource = "convex" | "n8n";
+
+export type AutomationDeliveryStatus =
+  | "pending"
+  | "sent"
+  | "recorded"
+  | "failed";
+
 export interface ApprovedRange {
   startDate: string;
   endDate: string;
@@ -28,9 +44,9 @@ export interface ApprovedRange {
 
 export interface AutomationEventSummary {
   _id?: string;
-  eventType: string;
-  source?: string;
-  deliveryStatus: string;
+  eventType: AutomationEventType;
+  source?: AutomationSource;
+  deliveryStatus: AutomationDeliveryStatus;
   summary?: string;
   errorDetail?: string;
   createdAt: number;
@@ -56,17 +72,17 @@ export const TOOL_CONDITIONS: ReadonlyArray<{
   { value: "fair", label: "Fair" },
 ];
 
-export function getCategoryLabel(category: ToolCategory | string): string {
+export function getCategoryLabel(category: ToolCategory): string {
   const match = TOOL_CATEGORIES.find((item) => item.value === category);
   return match ? match.label : "Other";
 }
 
-export function getConditionLabel(condition: ToolCondition | string): string {
+export function getConditionLabel(condition: ToolCondition): string {
   const match = TOOL_CONDITIONS.find((item) => item.value === condition);
   return match ? match.label : condition;
 }
 
-export function getLoanStatusLabel(status: LoanStatus | string): string {
+export function getLoanStatusLabel(status: LoanStatus): string {
   switch (status) {
     case "pending":
       return "Pending";
@@ -78,13 +94,11 @@ export function getLoanStatusLabel(status: LoanStatus | string): string {
       return "Cancelled";
     case "returned":
       return "Returned";
-    default:
-      return status;
   }
 }
 
 export const todayIsoDate = getTodayUTC;
-export { rangesOverlap };
+export { isValidIsoDate, rangesOverlap };
 
 export function daysBetweenUTC(fromIso: string, toIso: string): number {
   if (!isValidIsoDate(fromIso) || !isValidIsoDate(toIso)) {
@@ -94,7 +108,7 @@ export function daysBetweenUTC(fromIso: string, toIso: string): number {
 }
 
 export function sortLoansByPriority<
-  T extends { isOverdue: boolean; status: string; createdAt: number },
+  T extends { isOverdue: boolean; status: LoanStatus; createdAt: number },
 >(loans: ReadonlyArray<T>): T[] {
   const priority = (loan: T) =>
     loan.isOverdue

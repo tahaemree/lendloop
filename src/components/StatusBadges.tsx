@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import {
+  type AutomationDeliveryStatus,
   type AutomationEventSummary,
   type LoanStatus,
   type ToolCategory,
@@ -22,7 +23,7 @@ import {
   getLoanStatusLabel,
 } from "../lib/constants";
 
-function CategoryIcon({ category }: { category: ToolCategory | string }) {
+function CategoryIcon({ category }: { category: ToolCategory }) {
   switch (category) {
     case "power_tools":
       return <Hammer className="h-3 w-3 shrink-0" aria-hidden="true" />;
@@ -32,16 +33,12 @@ function CategoryIcon({ category }: { category: ToolCategory | string }) {
       return <Utensils className="h-3 w-3 shrink-0" aria-hidden="true" />;
     case "camping":
       return <Tent className="h-3 w-3 shrink-0" aria-hidden="true" />;
-    default:
+    case "other":
       return <Package className="h-3 w-3 shrink-0" aria-hidden="true" />;
   }
 }
 
-export function CategoryBadge({
-  category,
-}: {
-  category: ToolCategory | string;
-}) {
+export function CategoryBadge({ category }: { category: ToolCategory }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-[#E7E5E4] bg-[#F5F4F0] px-2 py-0.5 text-xs font-medium text-[#44403C]">
       <CategoryIcon category={category} />
@@ -50,11 +47,7 @@ export function CategoryBadge({
   );
 }
 
-export function ConditionBadge({
-  condition,
-}: {
-  condition: ToolCondition | string;
-}) {
+export function ConditionBadge({ condition }: { condition: ToolCondition }) {
   const styles =
     condition === "like_new"
       ? "border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]"
@@ -114,7 +107,7 @@ export function LoanStatusBadge({
   status,
   isOverdue = false,
 }: {
-  status: LoanStatus | string;
+  status: LoanStatus;
   isOverdue?: boolean;
 }) {
   if (isOverdue && status === "approved") {
@@ -149,7 +142,7 @@ export function LoanStatusBadge({
           {getLoanStatusLabel(status)}
         </span>
       );
-    default:
+    case "cancelled":
       return (
         <span className="inline-flex items-center rounded-md border border-[#E7E5E4] bg-[#F5F4F0] px-2 py-0.5 text-xs font-medium text-[#57534E]">
           {getLoanStatusLabel(status)}
@@ -158,7 +151,11 @@ export function LoanStatusBadge({
   }
 }
 
-export function DeliveryStatusBadge({ status }: { status: string }) {
+export function DeliveryStatusBadge({
+  status,
+}: {
+  status: AutomationDeliveryStatus;
+}) {
   const style =
     status === "sent"
       ? "border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]"
@@ -199,8 +196,11 @@ export function AutomationBadge({
 
   let text = "";
   let title: string | undefined;
+  let failureDetail: string | undefined;
+
   if (isFailure) {
     text = `Notification failed · ${formatRelativeTime(latestEvent.createdAt)}`;
+    failureDetail = latestEvent.errorDetail;
     title =
       latestEvent.errorDetail ??
       "Automated notification delivery failed. An admin can inspect the Automation Events Log.";
@@ -220,7 +220,8 @@ export function AutomationBadge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
+      aria-label={failureDetail ? `${text}: ${failureDetail}` : text}
+      className={`inline-flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
         isFailure
           ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
           : "border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E]"
@@ -228,6 +229,11 @@ export function AutomationBadge({
     >
       <Bell className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{text}</span>
+      {failureDetail && (
+        <span className="font-mono text-[11px] font-normal text-[#991B1B]">
+          ({failureDetail})
+        </span>
+      )}
     </span>
   );
 }

@@ -24,8 +24,8 @@ import {
 export interface BorrowModalTool {
   _id: Id<"tools">;
   name: string;
-  category: ToolCategory | string;
-  condition: ToolCondition | string;
+  category: ToolCategory;
+  condition: ToolCondition;
   description: string;
   hasOverdueLoan?: boolean;
   activeApprovedRanges: ApprovedRange[];
@@ -78,6 +78,7 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isPastStartDate = Boolean(startDate && startDate < minDate);
   const hasValidRange = Boolean(startDate && endDate && endDate >= startDate);
   const spanDays = hasValidRange ? daysBetweenUTC(startDate, endDate) : 0;
   const loanDays = spanDays + 1;
@@ -246,6 +247,16 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
           </div>
         </div>
 
+        {isPastStartDate && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Start date cannot be in the past.</span>
+          </div>
+        )}
+
         {hasValidRange && (
           <p className="font-mono text-xs tabular-nums text-[#57534E]">
             {spanDays === 0
@@ -317,7 +328,12 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
           </button>
           <button
             type="submit"
-            disabled={submitting || spanTooLong || Boolean(conflictingRange)}
+            disabled={
+              submitting ||
+              isPastStartDate ||
+              spanTooLong ||
+              Boolean(conflictingRange)
+            }
             className="rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? "Sending request..." : "Send borrow request"}

@@ -168,8 +168,16 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
         tabIndex={0}
         className="mt-6 focus:outline-none"
       >
-        {currentTab === "all_tools" && <BrowseToolsTab />}
-        {currentTab === "my_listings" && <MyListingsTab />}
+        {currentTab === "all_tools" && (
+          <BrowseToolsTab
+            onManageListings={() => setActiveTab("my_listings")}
+          />
+        )}
+        {currentTab === "my_listings" && (
+          <MyListingsTab
+            onViewIncoming={() => setActiveTab("incoming_requests")}
+          />
+        )}
         {currentTab === "my_requests" && (
           <MyRequestsTab onBrowseTools={() => setActiveTab("all_tools")} />
         )}

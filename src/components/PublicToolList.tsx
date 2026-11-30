@@ -6,7 +6,7 @@ import { CategoryBadge } from "./StatusBadges";
 export interface PublicToolItem {
   _id: string;
   name: string;
-  category: ToolCategory | string;
+  category: ToolCategory;
 }
 
 export interface PublicToolListProps {

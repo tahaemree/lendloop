@@ -14,7 +14,11 @@ import {
 } from "./StatusBadges";
 import { ToolFormModal, type EditableTool } from "./ToolFormModal";
 
-export function MyListingsTab() {
+interface MyListingsTabProps {
+  onViewIncoming?: () => void;
+}
+
+export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
   const listings = useAppQuery(api.tools.listMine, {});
   const removeTool = useAppMutation(api.tools.remove);
 
@@ -141,62 +145,81 @@ export function MyListingsTab() {
                   </p>
                 </div>
 
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] pt-4">
-                  <div className="flex items-center gap-3 font-mono text-xs tabular-nums text-[#57534E]">
-                    <span>{tool.pendingCount} pending</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{tool.approvedCount} active loans</span>
+                <div className="mt-5 space-y-2.5 border-t border-[#E7E5E4] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 font-mono text-xs tabular-nums text-[#57534E]">
+                      {tool.pendingCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => onViewIncoming?.()}
+                          className="rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 font-medium text-[#B45309] transition-colors hover:bg-[#FEF3C7]"
+                        >
+                          {tool.pendingCount} pending
+                        </button>
+                      ) : (
+                        <span>0 pending</span>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{tool.approvedCount} active loans</span>
+                    </div>
+
+                    {isConfirming ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleConfirmDelete(tool._id, tool.name)
+                          }
+                          disabled={isDeleting}
+                          className="rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50"
+                        >
+                          {isDeleting ? "Removing..." : "Confirm delete"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={isDeleting}
+                          className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF9F6]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatusMessage(null);
+                            setEditingTool({
+                              _id: tool._id,
+                              name: tool.name,
+                              category: tool.category,
+                              condition: tool.condition,
+                              description: tool.description,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={tool.approvedCount > 0}
+                          onClick={() => setConfirmDeleteId(tool._id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Delete
+                        </button>
+                      </div>
+                    )}
                   </div>
 
-                  {isConfirming ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleConfirmDelete(tool._id, tool.name)
-                        }
-                        disabled={isDeleting}
-                        className="rounded-lg bg-[#B91C1C] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#991B1B] disabled:opacity-50"
-                      >
-                        {isDeleting ? "Removing..." : "Confirm delete"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        disabled={isDeleting}
-                        className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF9F6]"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStatusMessage(null);
-                          setEditingTool({
-                            _id: tool._id,
-                            name: tool.name,
-                            category: tool.category,
-                            condition: tool.condition,
-                            description: tool.description,
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(tool._id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        Delete
-                      </button>
-                    </div>
+                  {tool.approvedCount > 0 && (
+                    <p className="text-xs text-[#57534E]">
+                      Active approved loan must finish before deleting
+                    </p>
                   )}
                 </div>
               </li>

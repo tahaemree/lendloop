@@ -1541,4 +1541,252 @@ describe("LendLoop Convex backend", () => {
     // Also verify existing admin remains unaffected
     expect((await admin.query(api.users.me, {}))?.role).toBe("admin");
   });
+
+  it("9. Security headers (no-store/nosniff/415), recordOverdueReminder 400/404/409, soft-deleted approveRequest, listBrowse filters, and by_loan_created retention >200 global events", async () => {
+    const t = convexTest(schema, modules);
+    const { alice, bob, carol, aliceId, bobId } = await setupUsers(t);
+    const today = getTodayUTC();
+    const secret = process.env.N8N_TO_CONVEX_HMAC_SECRET!;
+
+    // 9a. Security headers on GET /api/n8n/overdue-loans
+    const getHeaders = await signHttpHeaders(
+      secret,
+      "GET",
+      "/api/n8n/overdue-loans",
+      "",
+    );
+    const digestRes = await t.fetch("/api/n8n/overdue-loans", {
+      method: "GET",
+      headers: getHeaders,
+    });
+    expect(digestRes.status).toBe(200);
+    expect(digestRes.headers.get("Cache-Control")).toBe("no-store");
+    expect(digestRes.headers.get("X-Content-Type-Options")).toBe("nosniff");
+
+    // 9b. HTTP 415 Unsupported Media Type on Content-Type: text/plain
+    const plainBody = JSON.stringify({
+      loanId: "missing",
+      idempotencyKey: "k1",
+    });
+    const plainHeaders = await signHttpHeaders(
+      secret,
+      "POST",
+      "/api/n8n/overdue-reminders",
+      plainBody,
+    );
+    const res415 = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain",
+        ...plainHeaders,
+      },
+      body: plainBody,
+    });
+    expect(res415.status).toBe(415);
+    expect(await res415.json()).toEqual({
+      ok: false,
+      error: "Expected application/json content type",
+    });
+
+    const errRes415 = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain",
+        ...(await signHttpHeaders(
+          secret,
+          "POST",
+          "/api/n8n/automation-error",
+          "{}",
+        )),
+      },
+      body: "{}",
+    });
+    expect(errRes415.status).toBe(415);
+
+    // 9c. recordOverdueReminder 400 / 404 / 409 status mapping
+    const badMissingFields = JSON.stringify({ summary: "missing fields" });
+    const res400Missing = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await signHttpHeaders(
+          secret,
+          "POST",
+          "/api/n8n/overdue-reminders",
+          badMissingFields,
+        )),
+      },
+      body: badMissingFields,
+    });
+    expect(res400Missing.status).toBe(400);
+
+    const badEmptyKey = JSON.stringify({
+      loanId: "invalid-id",
+      idempotencyKey: "   ",
+    });
+    const res400Empty = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await signHttpHeaders(
+          secret,
+          "POST",
+          "/api/n8n/overdue-reminders",
+          badEmptyKey,
+        )),
+      },
+      body: badEmptyKey,
+    });
+    expect(res400Empty.status).toBe(400);
+
+    // Create a real loan, delete it directly so we have a valid-format nonexistent loan ID -> 404
+    const toolId = await alice.mutation(api.tools.create, {
+      name: "Bench Grinder",
+      category: "power_tools",
+      condition: "good",
+      description: "6-inch dual wheel bench grinder",
+    });
+    const pendingLoanId = await bob.mutation(api.loans.requestBorrow, {
+      toolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 1),
+    });
+
+    // Pending (non-approved) loan -> 409
+    const nonApprovedBody = JSON.stringify({
+      loanId: pendingLoanId,
+      idempotencyKey: `overdue:${pendingLoanId}:${today}`,
+    });
+    const res409 = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await signHttpHeaders(
+          secret,
+          "POST",
+          "/api/n8n/overdue-reminders",
+          nonApprovedBody,
+        )),
+      },
+      body: nonApprovedBody,
+    });
+    expect(res409.status).toBe(409);
+
+    let deletedLoanId!: Id<"loans">;
+    await t.run(async (ctx) => {
+      deletedLoanId = await ctx.db.insert("loans", {
+        toolId,
+        toolNameSnapshot: "Bench Grinder",
+        ownerId: aliceId,
+        borrowerId: bobId,
+        startDate: today,
+        endDate: today,
+        status: "approved",
+        reminderCount: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.delete(deletedLoanId);
+    });
+    const notFoundBody = JSON.stringify({
+      loanId: deletedLoanId,
+      idempotencyKey: `overdue:${deletedLoanId}:${today}`,
+    });
+    const res404 = await t.fetch("/api/n8n/overdue-reminders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(await signHttpHeaders(
+          secret,
+          "POST",
+          "/api/n8n/overdue-reminders",
+          notFoundBody,
+        )),
+      },
+      body: notFoundBody,
+    });
+    expect(res404.status).toBe(404);
+
+    // 9d. approveRequest fails cleanly if tool was soft-deleted after request creation
+    await t.run(async (ctx) => {
+      await ctx.db.patch(toolId, { deletedAt: Date.now() });
+    });
+    await expect(
+      alice.mutation(api.loans.approveRequest, { loanId: pendingLoanId }),
+    ).rejects.toThrow("Tool is no longer available.");
+
+    // 9e. listBrowse combined filter queries (category, onlyAvailable, search)
+    const drillId = await alice.mutation(api.tools.create, {
+      name: "Miter Saw",
+      category: "power_tools",
+      condition: "like_new",
+      description: "12-inch sliding compound miter saw",
+    });
+    const bookedDrillId = await alice.mutation(api.tools.create, {
+      name: "Jigsaw",
+      category: "power_tools",
+      condition: "good",
+      description: "Corded variable-speed jigsaw for curve cuts",
+    });
+    const gardenId = await alice.mutation(api.tools.create, {
+      name: "Garden Spade",
+      category: "garden",
+      condition: "fair",
+      description: "Forged steel digging spade",
+    });
+
+    const bookedLoanId = await bob.mutation(api.loans.requestBorrow, {
+      toolId: bookedDrillId,
+      startDate: today,
+      endDate: addDaysUTC(today, 2),
+    });
+    await alice.mutation(api.loans.approveRequest, { loanId: bookedLoanId });
+
+    const filteredBrowse = await carol.query(api.tools.listBrowse, {
+      category: "power_tools",
+      onlyAvailable: true,
+      search: "miter",
+    });
+    expect(filteredBrowse.map((item) => item._id)).toEqual([drillId]);
+    expect(
+      filteredBrowse.some((item) => item._id === bookedDrillId),
+    ).toBe(false);
+    expect(filteredBrowse.some((item) => item._id === gardenId)).toBe(false);
+
+    // 9f. fetchRecentAutomationEventsMap retains events on older loan even after >200 unrelated global events
+    await t.run(async (ctx) => {
+      const baseTs = Date.now() + 1000;
+      for (let i = 0; i < 210; i++) {
+        await ctx.db.insert("automationEvents", {
+          eventType: "automation_failed",
+          idempotencyKey: `noise:${i}`,
+          source: "n8n",
+          deliveryStatus: "failed",
+          summary: `Unrelated global event #${i}`,
+          createdAt: baseTs + i,
+        });
+      }
+    });
+
+    const bobRequests = await bob.query(api.loans.listMyRequests, {});
+    const targetBobLoan = bobRequests.find((l) => l._id === bookedLoanId);
+    expect(targetBobLoan?.recentAutomationEvents.length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(
+      targetBobLoan?.recentAutomationEvents.some(
+        (e) => e.eventType === "request_approved",
+      ),
+    ).toBe(true);
+
+    const aliceIncoming = await alice.query(api.loans.listIncomingRequests, {});
+    const targetAliceLoan = aliceIncoming.find((l) => l._id === bookedLoanId);
+    expect(
+      targetAliceLoan?.recentAutomationEvents.some(
+        (e) => e.eventType === "request_created",
+      ),
+    ).toBe(true);
+
+    await t.finishAllScheduledFunctions(() => {});
+  });
 });

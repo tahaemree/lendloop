@@ -11,8 +11,26 @@ const http = httpRouter();
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
+}
+
+function validateJsonContentType(request: Request): Response | null {
+  const contentType = request.headers.get("content-type");
+  if (
+    contentType !== null &&
+    !contentType.toLowerCase().includes("application/json")
+  ) {
+    return jsonResponse(
+      { ok: false, error: "Expected application/json content type" },
+      415,
+    );
+  }
+  return null;
 }
 
 async function sha256Hex(value: string): Promise<string> {
@@ -128,6 +146,11 @@ http.route({
       return authResult.response;
     }
 
+    const contentTypeError = validateJsonContentType(request);
+    if (contentTypeError) {
+      return contentTypeError;
+    }
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(authResult.rawBody);
@@ -181,6 +204,11 @@ http.route({
     const authResult = await authorizeN8nRequest(request);
     if (!authResult.ok) {
       return authResult.response;
+    }
+
+    const contentTypeError = validateJsonContentType(request);
+    if (contentTypeError) {
+      return contentTypeError;
     }
 
     let parsed: unknown;

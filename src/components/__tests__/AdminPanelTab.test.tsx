@@ -116,6 +116,12 @@ describe("AdminPanelTab", () => {
       root.render(<AdminPanelTab />);
     });
 
+    expect(container.textContent).toContain("Members & Trusted Lenders (1)");
+    expect(container.textContent).toContain("Tool Listing Moderation (1)");
+    expect(container.textContent).toContain("All Loans (1)");
+    expect(container.textContent).toContain(
+      "Automation Events Log (n8n Webhooks & Reminders) (2 · 1 failed)"
+    );
     expect(container.textContent).toContain("Sent approval webhook");
     expect(container.textContent).toContain("Webhook delivery failed for Lantern");
     expect(container.textContent).toContain("HTTP 502 Bad Gateway");
@@ -138,6 +144,12 @@ describe("AdminPanelTab", () => {
     });
 
     expect(failuresBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(container.textContent).toContain("Members & Trusted Lenders (1)");
+    expect(container.textContent).toContain("Tool Listing Moderation (1)");
+    expect(container.textContent).toContain("All Loans (1)");
+    expect(container.textContent).toContain(
+      "Automation Events Log (n8n Webhooks & Reminders) (2 · 1 failed)"
+    );
     expect(container.textContent).toContain("Sent approval webhook");
 
     // Toggle Trusted Lender and verify StatusBanner confirmation

@@ -17,11 +17,10 @@ const isPublicRoute = createRouteMatcher([
   "/sign-up(.*)",
 ]);
 
-const clerkProxy = clerkMiddleware((_auth, req) => {
-  if (isPublicRoute(req)) {
-    return NextResponse.next();
+const clerkProxy = clerkMiddleware(async (auth, req) => {
+  if (!isPublicRoute(req)) {
+    await auth.protect();
   }
-  return NextResponse.next();
 });
 
 export default function proxy(request: NextRequest, event: NextFetchEvent) {

@@ -180,7 +180,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       expect(workflow.settings?.errorWorkflow).toBe("LendLoop Error Handler");
     });
 
-    it("verifies a valid Convex-signed webhook and formats a minimized notification with pairedItem", async () => {
+    it("verifies a valid Convex-signed webhook and formats a minimized notification with occurredAt and pairedItem", async () => {
       const payload = {
         eventId: "evt_123",
         idempotencyKey: "loan_1:request_created",
@@ -193,6 +193,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
         recipientDisplayName: "Alice",
         recipientEmail: "alice@example.com",
         actorDisplayName: "Bob",
+        occurredAt: "2026-12-01T10:00:00.000Z",
       };
       const rawBody = JSON.stringify(payload);
       const ts = String(Math.floor(Date.now() / 1000));
@@ -245,6 +246,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
         loanId: "loan_1",
         toolName: "Cordless Drill",
         recipientRole: "owner",
+        occurredAt: "2026-12-01T10:00:00.000Z",
         subject: "New borrow request: Cordless Drill",
         channel: "notification",
       });
@@ -396,12 +398,22 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
     const splitLoansCode = getCodeNodeJs(workflow, "Split Overdue Loans");
     const prepareWriteBackCode = getCodeNodeJs(workflow, "Prepare Write-Back Payload");
 
-    it("guards $env URLs, isolates partial-batch failures with continueErrorOutput, and links errorWorkflow", () => {
+    it("guards $env URLs, wires continueErrorOutput item error branches, and links errorWorkflow", () => {
       const fetchNode = getNode(workflow, "Fetch Overdue Loans");
       const sendNode = getNode(workflow, "Send Overdue Reminder");
       const recordNode = getNode(workflow, "Record Overdue Reminder");
+      const reportErrorNode = getNode(workflow, "Report Item Error to Convex");
+      const signItemErrorNode = getNode(workflow, "Sign Item Error HMAC");
+
       expect(String(fetchNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
       expect(String(recordNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
+      expect(String(reportErrorNode.parameters?.url)).toContain(
+        "($env.LENDLOOP_CONVEX_SITE_URL || '')",
+      );
+      expect(reportErrorNode.parameters?.contentType).toBe("raw");
+      expect(reportErrorNode.parameters?.rawContentType).toBe("application/json");
+      expect(signItemErrorNode.credentials?.crypto?.name).toBe("LendLoop Outbound HMAC");
+
       expect(String(sendNode.parameters?.url)).toContain(
         "($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim()",
       );
@@ -411,9 +423,76 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       const sendMain = workflow.connections?.["Send Overdue Reminder"]?.main ?? [];
       expect(sendMain).toHaveLength(2);
       expect(sendMain[0]?.[0]?.node).toBe("Prepare Write-Back Payload");
-      expect(sendMain[1]).toEqual([]);
+      expect(sendMain[1]?.[0]?.node).toBe("Sanitize Item Error");
+
+      const recordMain = workflow.connections?.["Record Overdue Reminder"]?.main ?? [];
+      expect(recordMain).toHaveLength(2);
+      expect(recordMain[0]).toEqual([]);
+      expect(recordMain[1]?.[0]?.node).toBe("Sanitize Item Error");
+
+      const sanitizeMain = workflow.connections?.["Sanitize Item Error"]?.main ?? [];
+      expect(sanitizeMain[0]?.[0]?.node).toBe("Sign Item Error HMAC");
+      const signErrMain = workflow.connections?.["Sign Item Error HMAC"]?.main ?? [];
+      expect(signErrMain[0]?.[0]?.node).toBe("Report Item Error to Convex");
 
       expect(workflow.settings?.errorWorkflow).toBe("LendLoop Error Handler");
+    });
+
+    it("sanitizes per-item delivery and write-back errors and signs POST /api/n8n/automation-error", async () => {
+      const sanitizeItemErrorCode = getCodeNodeJs(workflow, "Sanitize Item Error");
+      const hex64 = "f".repeat(64);
+      const splitLoans: N8nItem[] = [
+        { json: { loanId: "loan_fail_1", toolName: "Saw", utcDay: "2026-12-01" } },
+      ];
+
+      const errItems: N8nItem[] = [
+        {
+          json: {
+            error: {
+              message: `Sink timeout Bearer secret.jwt X-LendLoop-Signature=${hex64} ` + "x".repeat(220),
+            },
+          },
+          pairedItem: { item: 0 },
+        },
+        {
+          json: {
+            bodyString: JSON.stringify({ loanId: "loan_fail_2" }),
+            error: { message: "Convex write-back 503 token=abc123" },
+          },
+          pairedItem: { item: 1 },
+        },
+      ];
+
+      const prepared = await runCodeNode(sanitizeItemErrorCode, errItems, {
+        nodeOutputs: { "Split Overdue Loans": splitLoans },
+      });
+      expect(prepared).toHaveLength(2);
+      expect(prepared[0].pairedItem).toEqual({ item: 0 });
+      expect(prepared[1].pairedItem).toEqual({ item: 1 });
+
+      const firstBody = JSON.parse(String(prepared[0].json.bodyString)) as Record<string, string>;
+      expect(firstBody.loanId).toBe("loan_fail_1");
+      expect(firstBody.workflowName).toBe("LendLoop Overdue Reminders");
+      expect(firstBody.errorDetail.length).toBeLessThanOrEqual(200);
+      expect(firstBody.errorDetail).not.toContain("secret.jwt");
+      expect(firstBody.errorDetail).not.toContain(hex64);
+
+      const secondBody = JSON.parse(String(prepared[1].json.bodyString)) as Record<string, string>;
+      expect(secondBody.loanId).toBe("loan_fail_2");
+      expect(secondBody.errorDetail).not.toContain("abc123");
+
+      const signed = simulateCryptoHmacNode(prepared, OUTBOUND_SECRET, "canonicalString", "signature");
+      for (const item of signed) {
+        const check = await verifySignedRequest({
+          secret: OUTBOUND_SECRET,
+          method: "POST",
+          pathname: "/api/n8n/automation-error",
+          rawBody: String(item.json.bodyString),
+          timestampHeader: String(item.json.ts),
+          signatureHeader: String(item.json.signature),
+        });
+        expect(check).toEqual({ ok: true });
+      }
     });
 
     it("produces a GET signature accepted by Convex verifySignedRequest", async () => {
@@ -518,6 +597,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
           json: {
             workflow: { name: "LendLoop Loan Notifications" },
             execution: {
+              loanId: "loan_ctx_99",
               lastNodeExecuted: "Send Notification",
               error: { message: dirtyMessage },
             },
@@ -531,6 +611,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       const bodyString = String(prepared[0].json.bodyString);
       const bodyObj = JSON.parse(bodyString) as Record<string, string>;
 
+      expect(bodyObj.loanId).toBe("loan_ctx_99");
       expect(bodyObj.errorMessage.length).toBeLessThanOrEqual(200);
       expect(bodyObj.summary.length).toBeLessThanOrEqual(200);
       expect(bodyObj.errorMessage).not.toContain("super.secret.jwt");
