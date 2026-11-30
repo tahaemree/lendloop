@@ -1,7 +1,10 @@
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
-import { verifySignedRequest } from "./lib/hmac";
+import { validateTimestampHeader, verifySignedRequest } from "./lib/hmac";
+
+const MAX_BODY_BYTES = 64 * 1024;
+const utf8Encoder = new TextEncoder();
 
 const http = httpRouter();
 
@@ -15,15 +18,52 @@ function jsonResponse(body: unknown, status = 200): Response {
 async function authorizeN8nRequest(
   request: Request,
 ): Promise<{ ok: true; rawBody: string } | { ok: false; response: Response }> {
-  const url = new URL(request.url);
+  const secret = process.env.N8N_TO_CONVEX_HMAC_SECRET;
+  const timestampHeader = request.headers.get("x-lendloop-timestamp");
+  const signatureHeader = request.headers.get("x-lendloop-signature");
+
+  // Fast-fail missing/invalid/stale auth headers before buffering the request body.
+  if (!secret || !timestampHeader || !signatureHeader) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Unauthorized" }, 401),
+    };
+  }
+  const tsCheck = validateTimestampHeader(timestampHeader);
+  if (!tsCheck.ok) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Unauthorized" }, 401),
+    };
+  }
+
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader.trim());
+    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+      return {
+        ok: false,
+        response: jsonResponse({ error: "Payload Too Large" }, 413),
+      };
+    }
+  }
+
   const rawBody = await request.text();
+  if (utf8Encoder.encode(rawBody).length > MAX_BODY_BYTES) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Payload Too Large" }, 413),
+    };
+  }
+
+  const url = new URL(request.url);
   const verification = await verifySignedRequest({
-    secret: process.env.N8N_TO_CONVEX_HMAC_SECRET,
+    secret,
     method: request.method,
     pathname: url.pathname,
     rawBody,
-    timestampHeader: request.headers.get("x-lendloop-timestamp"),
-    signatureHeader: request.headers.get("x-lendloop-signature"),
+    timestampHeader,
+    signatureHeader,
   });
 
   if (!verification.ok) {

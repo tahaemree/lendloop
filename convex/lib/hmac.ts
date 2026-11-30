@@ -102,6 +102,31 @@ export function constantTimeEqualHex(a: string, b: string): boolean {
 }
 
 /**
+ * Validates that a timestamp header is an integer Unix-seconds value within maxSkewSec.
+ */
+export function validateTimestampHeader(
+  timestampHeader: string | null | undefined,
+  nowSec: number = Math.floor(Date.now() / 1000),
+  maxSkewSec = 300,
+): { ok: true; timestamp: string } | { ok: false; reason: "missing_headers" | "invalid_timestamp" | "timestamp_out_of_window" } {
+  if (!timestampHeader) {
+    return { ok: false, reason: "missing_headers" };
+  }
+  const trimmedTs = timestampHeader.trim();
+  if (!/^\d+$/.test(trimmedTs)) {
+    return { ok: false, reason: "invalid_timestamp" };
+  }
+  const timestampSec = Number(trimmedTs);
+  if (!Number.isSafeInteger(timestampSec)) {
+    return { ok: false, reason: "invalid_timestamp" };
+  }
+  if (Math.abs(nowSec - timestampSec) > maxSkewSec) {
+    return { ok: false, reason: "timestamp_out_of_window" };
+  }
+  return { ok: true, timestamp: trimmedTs };
+}
+
+/**
  * Verifies an incoming HMAC-SHA256 signed HTTP request with a 300s replay window.
  */
 export async function verifySignedRequest({
@@ -121,24 +146,14 @@ export async function verifySignedRequest({
     return { ok: false, reason: "missing_headers" };
   }
 
-  const trimmedTs = timestampHeader.trim();
-  if (!/^\d+$/.test(trimmedTs)) {
-    return { ok: false, reason: "invalid_timestamp" };
-  }
-
-  const timestampSec = Number(trimmedTs);
-  if (!Number.isSafeInteger(timestampSec)) {
-    return { ok: false, reason: "invalid_timestamp" };
-  }
-
-  const currentSec = nowSec ?? Math.floor(Date.now() / 1000);
-  if (Math.abs(currentSec - timestampSec) > maxSkewSec) {
-    return { ok: false, reason: "timestamp_out_of_window" };
+  const tsCheck = validateTimestampHeader(timestampHeader, nowSec, maxSkewSec);
+  if (!tsCheck.ok) {
+    return tsCheck;
   }
 
   const expected = await signCanonicalPayload(
     secret,
-    trimmedTs,
+    tsCheck.timestamp,
     method,
     pathname,
     rawBody,

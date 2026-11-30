@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
+import { isConfiguredClerkKey, parseValidConvexUrl } from "../lib/env";
 import { SetupNotice } from "./SetupNotice";
 
 interface ConvexClientProviderProps {
@@ -15,9 +16,13 @@ interface ConvexClientProviderProps {
 export function ConvexClientProvider({
   children,
   convexUrl,
-  hasClerkKey = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY),
+  hasClerkKey = isConfiguredClerkKey(
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+  ),
 }: ConvexClientProviderProps) {
-  const resolvedConvexUrl = convexUrl ?? process.env.NEXT_PUBLIC_CONVEX_URL ?? "";
+  const resolvedConvexUrl = parseValidConvexUrl(
+    convexUrl ?? process.env.NEXT_PUBLIC_CONVEX_URL
+  );
 
   const convexClient = useMemo(() => {
     if (!resolvedConvexUrl) return null;

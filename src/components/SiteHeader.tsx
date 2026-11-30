@@ -47,7 +47,7 @@ export function SiteHeader() {
                     type="button"
                     className="inline-flex items-center justify-center rounded-lg bg-[#C2410C] px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412]"
                   >
-                    Sign in to lend or borrow
+                    Sign in
                   </button>
                 </SignInButton>
               </div>

@@ -186,6 +186,23 @@ Open [http://localhost:3000](http://localhost:3000), sign in via Clerk so `users
 
 ---
 
+## Verification & Tests
+
+Run the local quality checks and test suite without needing external Clerk, Convex, or n8n credentials:
+
+```bash
+# 1. ESLint across the repository
+npm run lint
+
+# 2. Convex RBAC/domain/HMAC tests + React component tests (Vitest)
+npm run test:once
+
+# 3. Production Next.js build verification
+npm run build
+```
+
+---
+
 ## Environment Variables Reference
 
 | Variable | Where Set | Required | Description |

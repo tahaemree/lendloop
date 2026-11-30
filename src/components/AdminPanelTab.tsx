@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { AlertCircle, ShieldCheck, Trash2 } from "lucide-react";
+import { ShieldCheck, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { extractErrorMessage, formatTimestamp } from "../lib/constants";
+import { ErrorBanner } from "./ErrorBanner";
 import {
   CategoryBadge,
   ConditionBadge,
+  DeliveryStatusBadge,
   LoanStatusBadge,
   TrustedLenderBadge,
 } from "./StatusBadges";
@@ -26,25 +28,6 @@ function TableSkeleton({ label }: { label: string }) {
         </div>
       ))}
     </div>
-  );
-}
-
-function DeliveryStatusBadge({ status }: { status: string }) {
-  const style =
-    status === "sent"
-      ? "border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]"
-      : status === "failed"
-        ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
-        : status === "pending"
-          ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
-          : "border-[#E7E5E4] bg-[#F5F4F0] text-[#57534E]";
-
-  return (
-    <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-xs font-medium ${style}`}
-    >
-      {status}
-    </span>
   );
 }
 
@@ -112,15 +95,7 @@ export function AdminPanelTab() {
         </p>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
 
       {/* 1. Members & Trusted Lender Toggle */}
       <div className="rounded-xl border border-[#E7E5E4] bg-[#FFFFFF]">
@@ -318,7 +293,7 @@ export function AdminPanelTab() {
                     <td className="px-5 py-3 text-[#57534E]">
                       {loan.ownerDisplayName}
                     </td>
-                    <td className="px-5 py-3 font-mono text-xs tabular-nums text-[#1C1917]">
+                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs tabular-nums text-[#1C1917]">
                       {loan.startDate} → {loan.endDate}
                     </td>
                     <td className="px-5 py-3">

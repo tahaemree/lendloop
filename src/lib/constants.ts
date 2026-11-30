@@ -21,17 +21,12 @@ export interface ApprovedRange {
 
 export interface AutomationEventSummary {
   _id?: string;
-  eventType?: string;
-  type?: string;
+  eventType: string;
   source?: string;
-  status?: string;
-  deliveryStatus?: string;
+  deliveryStatus: string;
   summary?: string;
   errorDetail?: string;
-  errorMessage?: string;
-  httpStatus?: number;
-  createdAt?: number;
-  sentAt?: number;
+  createdAt: number;
 }
 
 export const TOOL_CATEGORIES: ReadonlyArray<{
@@ -86,8 +81,10 @@ export function todayIsoDate(): string {
 }
 
 export function daysBetweenUTC(fromIso: string, toIso: string): number {
+  if (!fromIso || !toIso) return 0;
   const fromMs = Date.parse(`${fromIso}T00:00:00Z`);
   const toMs = Date.parse(`${toIso}T00:00:00Z`);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return 0;
   return Math.round((toMs - fromMs) / 86_400_000);
 }
 

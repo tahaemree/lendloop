@@ -2,9 +2,12 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { SignUp } from "@clerk/nextjs";
 import { Wrench } from "lucide-react";
+import { isConfiguredClerkKey } from "../../../lib/env";
 
 export default function SignUpPage() {
-  const hasClerkKey = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+  const hasClerkKey = isConfiguredClerkKey(
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+  );
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAF9F6] px-4 py-12 text-[#1C1917]">

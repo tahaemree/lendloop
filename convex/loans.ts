@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import {
   daysBetweenUTC,
@@ -195,6 +195,14 @@ export const approveRequest = mutation({
       });
     }
 
+    const todayUTC = getTodayUTC();
+    if (loan.endDate < todayUTC) {
+      throw new ConvexError({
+        code: "CONFLICT",
+        message: "Cannot approve a request whose return date has already passed.",
+      });
+    }
+
     const tool = await ctx.db.get(loan.toolId);
     if (!tool || tool.deletedAt !== undefined) {
       throw new ConvexError({
@@ -212,7 +220,6 @@ export const approveRequest = mutation({
       )
       .collect();
 
-    const todayUTC = getTodayUTC();
     for (const existing of approvedLoans) {
       if (
         rangesOverlap(
@@ -415,6 +422,57 @@ export const markReturned = mutation({
   },
 });
 
+async function fetchRecentAutomationEventsMap(
+  ctx: QueryCtx,
+  loanIds: ReadonlyArray<Id<"loans">>,
+) {
+  const recentLists = await Promise.all(
+    loanIds.map((loanId) =>
+      ctx.db
+        .query("automationEvents")
+        .withIndex("by_loan_created", (q) => q.eq("loanId", loanId))
+        .order("desc")
+        .take(3),
+    ),
+  );
+
+  const map = new Map<
+    Id<"loans">,
+    Array<{
+      _id: Id<"automationEvents">;
+      eventType:
+        | "request_created"
+        | "request_approved"
+        | "request_declined"
+        | "loan_returned"
+        | "overdue_reminder_sent"
+        | "automation_failed";
+      source: "convex" | "n8n";
+      deliveryStatus: "pending" | "sent" | "recorded" | "failed";
+      summary: string;
+      errorDetail?: string;
+      createdAt: number;
+    }>
+  >();
+
+  loanIds.forEach((loanId, idx) => {
+    map.set(
+      loanId,
+      recentLists[idx].map((evt) => ({
+        _id: evt._id,
+        eventType: evt.eventType,
+        source: evt.source,
+        deliveryStatus: evt.deliveryStatus,
+        summary: evt.summary,
+        errorDetail: evt.errorDetail,
+        createdAt: evt.createdAt,
+      })),
+    );
+  });
+
+  return map;
+}
+
 export const listMyRequests = query({
   args: {},
   handler: async (ctx) => {
@@ -427,16 +485,11 @@ export const listMyRequests = query({
       .collect();
 
     const uniqueOwnerIds = Array.from(new Set(loans.map((l) => l.ownerId)));
-    const [ownerDocs, recentEventsPerLoan] = await Promise.all([
+    const [ownerDocs, eventsByLoan] = await Promise.all([
       Promise.all(uniqueOwnerIds.map((id) => ctx.db.get(id))),
-      Promise.all(
-        loans.map((loan) =>
-          ctx.db
-            .query("automationEvents")
-            .withIndex("by_loan_created", (q) => q.eq("loanId", loan._id))
-            .order("desc")
-            .take(3),
-        ),
+      fetchRecentAutomationEventsMap(
+        ctx,
+        loans.map((l) => l._id),
       ),
     ]);
 
@@ -454,20 +507,11 @@ export const listMyRequests = query({
     }
 
     return loans
-      .map((loan, idx) => {
+      .map((loan) => {
         const owner = ownerMap.get(loan.ownerId) ?? {
           displayName: "Neighbor",
           isTrustedLender: false,
         };
-        const recentAutomationEvents = recentEventsPerLoan[idx].map((evt) => ({
-          _id: evt._id,
-          eventType: evt.eventType,
-          source: evt.source,
-          deliveryStatus: evt.deliveryStatus,
-          summary: evt.summary,
-          errorDetail: evt.errorDetail,
-          createdAt: evt.createdAt,
-        }));
 
         return {
           _id: loan._id,
@@ -488,7 +532,7 @@ export const listMyRequests = query({
           isOverdue: loan.status === "approved" && loan.endDate < todayUTC,
           createdAt: loan.createdAt,
           updatedAt: loan.updatedAt,
-          recentAutomationEvents,
+          recentAutomationEvents: eventsByLoan.get(loan._id) ?? [],
         };
       })
       .sort((a, b) => b.createdAt - a.createdAt);
@@ -509,16 +553,11 @@ export const listIncomingRequests = query({
     const uniqueBorrowerIds = Array.from(
       new Set(loans.map((l) => l.borrowerId)),
     );
-    const [borrowerDocs, recentEventsPerLoan] = await Promise.all([
+    const [borrowerDocs, eventsByLoan] = await Promise.all([
       Promise.all(uniqueBorrowerIds.map((id) => ctx.db.get(id))),
-      Promise.all(
-        loans.map((loan) =>
-          ctx.db
-            .query("automationEvents")
-            .withIndex("by_loan_created", (q) => q.eq("loanId", loan._id))
-            .order("desc")
-            .take(3),
-        ),
+      fetchRecentAutomationEventsMap(
+        ctx,
+        loans.map((l) => l._id),
       ),
     ]);
 
@@ -532,19 +571,10 @@ export const listIncomingRequests = query({
     }
 
     return loans
-      .map((loan, idx) => {
+      .map((loan) => {
         const borrower = borrowerMap.get(loan.borrowerId) ?? {
           displayName: "Neighbor",
         };
-        const recentAutomationEvents = recentEventsPerLoan[idx].map((evt) => ({
-          _id: evt._id,
-          eventType: evt.eventType,
-          source: evt.source,
-          deliveryStatus: evt.deliveryStatus,
-          summary: evt.summary,
-          errorDetail: evt.errorDetail,
-          createdAt: evt.createdAt,
-        }));
 
         return {
           _id: loan._id,
@@ -564,7 +594,7 @@ export const listIncomingRequests = query({
           isOverdue: loan.status === "approved" && loan.endDate < todayUTC,
           createdAt: loan.createdAt,
           updatedAt: loan.updatedAt,
-          recentAutomationEvents,
+          recentAutomationEvents: eventsByLoan.get(loan._id) ?? [],
         };
       })
       .sort((a, b) => b.createdAt - a.createdAt);

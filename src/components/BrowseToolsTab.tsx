@@ -30,6 +30,15 @@ export function BrowseToolsTab() {
     search: search.trim() ? search.trim() : undefined,
   });
 
+  const hasActiveFilters =
+    search.trim().length > 0 || selectedCategory !== "all" || onlyAvailable;
+
+  function clearFilters() {
+    setSearch("");
+    setSelectedCategory("all");
+    setOnlyAvailable(false);
+  }
+
   return (
     <section aria-labelledby="browse-tools-heading" className="space-y-6">
       <div className="flex flex-col gap-4 rounded-xl border border-[#E7E5E4] bg-[#FFFFFF] p-4 sm:p-5">
@@ -159,8 +168,19 @@ export function BrowseToolsTab() {
             No matching tools found
           </p>
           <p className="mt-1 text-sm text-[#57534E]">
-            Try clearing your search or switching category filters.
+            {hasActiveFilters
+              ? "Try clearing your search or switching category filters."
+              : "No neighborhood tools have been listed yet."}
           </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-4 rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">

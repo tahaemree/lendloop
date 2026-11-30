@@ -60,8 +60,7 @@ export function PublicToolList({
               Available in the neighborhood
             </h2>
             <p className="text-sm text-[#57534E]">
-              Sign in to view tool conditions, lender profiles, and open borrow
-              dates.
+              Available today — full details and booking open after sign-in.
             </p>
           </div>
           {!showSkeleton && tools.length > 0 && (

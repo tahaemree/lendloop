@@ -1044,4 +1044,242 @@ describe("LendLoop Convex backend", () => {
     expect(loggedErr?.errorDetail).not.toContain("secret_jwt_token_12345");
     expect((loggedErr?.errorDetail ?? "").length).toBeLessThanOrEqual(200);
   });
+
+  it("6. Pass-2 hardening: stale approval guard, cancelRequest, tools.update, cascading remove, ADMIN_EMAILS & loan_returned routing, and HTTP 413/401 pre-auth", async () => {
+    const t = convexTest(schema, modules);
+    process.env.ADMIN_EMAILS = "verified-admin@example.com";
+    const { alice, bob, carol, admin, aliceId, bobId } = await setupUsers(t);
+    const today = getTodayUTC();
+
+    // 6a. ADMIN_EMAILS verified email auto-promotion
+    const promotedViaEmail = t.withIdentity({
+      subject: "clerk_verified_email_admin",
+      name: "Email Admin",
+      email: "Verified-Admin@example.com",
+      emailVerified: true,
+    });
+    await promotedViaEmail.mutation(api.users.syncCurrentUser, {});
+    expect((await promotedViaEmail.query(api.users.me, {}))?.role).toBe("admin");
+
+    // 6b. tools.update happy path + whitespace-only name/description rejection
+    const toolId = await alice.mutation(api.tools.create, {
+      name: "Table Saw",
+      category: "power_tools",
+      condition: "good",
+      description: "10-inch jobsite table saw",
+    });
+    await expect(
+      alice.mutation(api.tools.update, {
+        toolId,
+        name: "   ",
+        category: "power_tools",
+        condition: "good",
+        description: "Valid description",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      alice.mutation(api.tools.update, {
+        toolId,
+        name: "Table Saw",
+        category: "power_tools",
+        condition: "good",
+        description: "  \n\t ",
+      }),
+    ).rejects.toThrow();
+    await alice.mutation(api.tools.update, {
+      toolId,
+      name: "Compact Table Saw",
+      category: "power_tools",
+      condition: "like_new",
+      description: "Updated 10-inch table saw with rip fence",
+    });
+    const myTools = await alice.query(api.tools.listMine, {});
+    expect(myTools.find((item) => item._id === toolId)?.name).toBe(
+      "Compact Table Saw",
+    );
+
+    // 6c. approveRequest rejects expired pending request (endDate < todayUTC)
+    let expiredPendingId!: Id<"loans">;
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      expiredPendingId = await ctx.db.insert("loans", {
+        toolId,
+        toolNameSnapshot: "Compact Table Saw",
+        ownerId: aliceId,
+        borrowerId: bobId,
+        startDate: addDaysUTC(today, -3),
+        endDate: addDaysUTC(today, -1),
+        status: "pending",
+        reminderCount: 0,
+        createdAt: now - 3 * 86_400_000,
+        updatedAt: now - 3 * 86_400_000,
+      });
+    });
+    await expect(
+      alice.mutation(api.loans.approveRequest, { loanId: expiredPendingId }),
+    ).rejects.toThrow();
+
+    // 6d. cancelRequest happy path + non-pending guard (cannot cancel approved)
+    const cancelLoanId = await bob.mutation(api.loans.requestBorrow, {
+      toolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 1),
+    });
+    await bob.mutation(api.loans.cancelRequest, { loanId: cancelLoanId });
+    const bobRequestsAfterCancel = await bob.query(api.loans.listMyRequests, {});
+    expect(
+      bobRequestsAfterCancel.find((r) => r._id === cancelLoanId)?.status,
+    ).toBe("cancelled");
+
+    const approvedLoanId = await bob.mutation(api.loans.requestBorrow, {
+      toolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 1),
+    });
+    await alice.mutation(api.loans.approveRequest, { loanId: approvedLoanId });
+    await expect(
+      bob.mutation(api.loans.cancelRequest, { loanId: approvedLoanId }),
+    ).rejects.toThrow();
+
+    // 6e. loan_returned webhook routing: owner marks returned -> borrower; admin marks returned -> owner
+    const webhookSecret = "convex-to-n8n-return-routing";
+    process.env.N8N_LOAN_WEBHOOK_URL = "https://n8n.example.com/webhook/lendloop";
+    process.env.CONVEX_TO_N8N_HMAC_SECRET = webhookSecret;
+
+    const sentWebhooks: Array<{ eventType: string; recipientRole: string; actorDisplayName: string }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          eventType: string;
+          recipientRole: string;
+          actorDisplayName: string;
+        };
+        sentWebhooks.push({
+          eventType: body.eventType,
+          recipientRole: body.recipientRole,
+          actorDisplayName: body.actorDisplayName,
+        });
+        return new Response("{}", { status: 200 });
+      }),
+    );
+
+    await alice.mutation(api.loans.markReturned, { loanId: approvedLoanId });
+    await t.finishAllScheduledFunctions(() => {});
+    const ownerReturnWebhook = sentWebhooks.find(
+      (w) => w.eventType === "loan_returned",
+    );
+    expect(ownerReturnWebhook).toEqual({
+      eventType: "loan_returned",
+      recipientRole: "borrower",
+      actorDisplayName: "Alice Lender",
+    });
+
+    sentWebhooks.length = 0;
+    const secondLoanId = await carol.mutation(api.loans.requestBorrow, {
+      toolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 1),
+    });
+    await alice.mutation(api.loans.approveRequest, { loanId: secondLoanId });
+    await admin.mutation(api.loans.markReturned, { loanId: secondLoanId });
+    await t.finishAllScheduledFunctions(() => {});
+    const adminReturnWebhook = sentWebhooks.find(
+      (w) => w.eventType === "loan_returned",
+    );
+    expect(adminReturnWebhook).toEqual({
+      eventType: "loan_returned",
+      recipientRole: "owner",
+      actorDisplayName: "Admin Mod",
+    });
+
+    // 6f. tools.remove cascades decline of pending requests & schedules request_declined events
+    const cascadeToolId = await alice.mutation(api.tools.create, {
+      name: "Wheelbarrow",
+      category: "garden",
+      condition: "good",
+      description: "Steel 6 cu ft wheelbarrow",
+    });
+    const pendingToDeclineId = await bob.mutation(api.loans.requestBorrow, {
+      toolId: cascadeToolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 2),
+    });
+    sentWebhooks.length = 0;
+    await alice.mutation(api.tools.remove, { toolId: cascadeToolId });
+    await t.finishAllScheduledFunctions(() => {});
+
+    const bobReqsAfterRemove = await bob.query(api.loans.listMyRequests, {});
+    const declinedByRemove = bobReqsAfterRemove.find(
+      (r) => r._id === pendingToDeclineId,
+    );
+    expect(declinedByRemove?.status).toBe("declined");
+    expect(
+      declinedByRemove?.recentAutomationEvents.some(
+        (e) => e.eventType === "request_declined",
+      ),
+    ).toBe(true);
+    expect(
+      sentWebhooks.some((w) => w.eventType === "request_declined"),
+    ).toBe(true);
+
+    // 6g. HTTP 413 payload-too-large & missing/stale-header fast-fail 401
+    const n8nSecret = process.env.N8N_TO_CONVEX_HMAC_SECRET!;
+    const missingHeaderRes = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ summary: "Missing auth headers" }),
+    });
+    expect(missingHeaderRes.status).toBe(401);
+
+    const staleTs = Math.floor(Date.now() / 1000) - 305;
+    const staleHeaders = await signHttpHeaders(
+      n8nSecret,
+      "POST",
+      "/api/n8n/automation-error",
+      "{}",
+      staleTs,
+    );
+    const staleHeaderRes = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...staleHeaders },
+      body: "{}",
+    });
+    expect(staleHeaderRes.status).toBe(401);
+
+    const oversizedBody = JSON.stringify({ summary: "a".repeat(70_000) });
+    const oversizedHeaders = await signHttpHeaders(
+      n8nSecret,
+      "POST",
+      "/api/n8n/automation-error",
+      oversizedBody,
+    );
+    const tooLargeBodyRes = await t.fetch("/api/n8n/automation-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...oversizedHeaders },
+      body: oversizedBody,
+    });
+    expect(tooLargeBodyRes.status).toBe(413);
+
+    const smallBody = JSON.stringify({ summary: "spoofed content-length" });
+    const smallHeaders = await signHttpHeaders(
+      n8nSecret,
+      "POST",
+      "/api/n8n/automation-error",
+      smallBody,
+    );
+    const tooLargeContentLengthRes = await t.fetch(
+      "/api/n8n/automation-error",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": "70000",
+          ...smallHeaders,
+        },
+        body: smallBody,
+      },
+    );
+    expect(tooLargeContentLengthRes.status).toBe(413);
+  });
 });

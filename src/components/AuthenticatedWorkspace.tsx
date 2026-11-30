@@ -1,8 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { useQuery } from "convex/react";
-import { AlertCircle, RefreshCw } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { AdminPanelTab } from "./AdminPanelTab";
 import { BrowseToolsTab } from "./BrowseToolsTab";
@@ -11,6 +10,7 @@ import { MyListingsTab } from "./MyListingsTab";
 import { MyRequestsTab } from "./MyRequestsTab";
 import { TrustedLenderBadge } from "./StatusBadges";
 import { UserSync } from "./UserSync";
+import { AlertCircle, RefreshCw } from "lucide-react";
 
 type WorkspaceTab =
   | "all_tools"
@@ -32,6 +32,7 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
   const myRequests = useQuery(api.loans.listMyRequests, {});
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("all_tools");
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const pendingIncomingCount =
     incomingRequests?.filter((loan) => loan.status === "pending").length ?? 0;
@@ -69,6 +70,29 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
   const currentTab: WorkspaceTab =
     activeTab === "admin_panel" && !isAdmin ? "all_tools" : activeTab;
 
+  function handleTabKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (index + 1) % tabs.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + tabs.length) % tabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = tabs.length - 1;
+    }
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const nextTab = tabs[nextIndex];
+      setActiveTab(nextTab.id);
+      tabRefs.current[nextTab.id]?.focus();
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       <div className="flex flex-col gap-3 border-b border-[#E7E5E4] pb-6 sm:flex-row sm:items-end sm:justify-between">
@@ -97,17 +121,22 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
         className="mt-6 flex gap-1 overflow-x-auto border-b border-[#E7E5E4]"
       >
         <div role="tablist" className="flex gap-1">
-          {tabs.map((tab) => {
+          {tabs.map((tab, index) => {
             const isSelected = currentTab === tab.id;
             return (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[tab.id] = el;
+                }}
                 id={`tab-${tab.id}`}
                 role="tab"
                 type="button"
                 aria-selected={isSelected}
                 aria-controls={`panel-${tab.id}`}
+                tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
                 className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
                   isSelected
                     ? "border-[#C2410C] text-[#1C1917]"
@@ -136,7 +165,8 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
         role="tabpanel"
         id={`panel-${currentTab}`}
         aria-labelledby={`tab-${currentTab}`}
-        className="mt-6"
+        tabIndex={0}
+        className="mt-6 focus:outline-none"
       >
         {currentTab === "all_tools" && <BrowseToolsTab />}
         {currentTab === "my_listings" && <MyListingsTab />}

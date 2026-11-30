@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useMutation } from "convex/react";
-import { Calendar, X, AlertCircle } from "lucide-react";
+import { AlertCircle, Calendar } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import {
   type ApprovedRange,
@@ -13,6 +13,8 @@ import {
   rangesOverlap,
   todayIsoDate,
 } from "../lib/constants";
+import { ErrorBanner } from "./ErrorBanner";
+import { ModalDialog } from "./ModalDialog";
 import {
   CategoryBadge,
   ConditionBadge,
@@ -24,6 +26,7 @@ export interface BorrowModalTool {
   name: string;
   category: ToolCategory | string;
   condition: ToolCondition | string;
+  description: string;
   activeApprovedRanges: ApprovedRange[];
   owner: {
     _id: Id<"users">;
@@ -48,26 +51,16 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, submitting]);
+  const hasValidRange = Boolean(startDate && endDate && endDate >= startDate);
+  const spanDays = hasValidRange ? daysBetweenUTC(startDate, endDate) : 0;
+  const loanDays = spanDays + 1;
+  const spanTooLong = hasValidRange && spanDays > 30;
 
-  const conflictingRange =
-    startDate && endDate && endDate >= startDate
-      ? tool.activeApprovedRanges.find((range) =>
-          rangesOverlap(startDate, endDate, range.startDate, range.endDate)
-        )
-      : undefined;
-
-  const spanTooLong =
-    Boolean(startDate && endDate && endDate >= startDate) &&
-    daysBetweenUTC(startDate, endDate) > 30;
+  const conflictingRange = hasValidRange
+    ? tool.activeApprovedRanges.find((range) =>
+        rangesOverlap(startDate, endDate, range.startDate, range.endDate)
+      )
+    : undefined;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -113,152 +106,139 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1C1917]/40 p-4 backdrop-blur-[1px]"
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !submitting) {
-          onClose();
-        }
-      }}
+    <ModalDialog
+      titleId="borrow-modal-title"
+      title="Request to borrow"
+      closeLabel="Close borrow dialog"
+      disabled={submitting}
+      onClose={onClose}
+      headerContent={
+        <>
+          <p className="mt-0.5 text-sm font-medium text-[#57534E]">
+            {tool.name}
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <CategoryBadge category={tool.category} />
+            <ConditionBadge condition={tool.condition} />
+            <span className="text-xs text-[#57534E]">
+              Listed by{" "}
+              <strong className="font-medium text-[#1C1917]">
+                {tool.owner.displayName}
+              </strong>
+            </span>
+            {tool.owner.isTrustedLender && <TrustedLenderBadge />}
+          </div>
+          {tool.description && (
+            <p className="mt-2.5 text-sm leading-5 text-[#57534E]">
+              {tool.description}
+            </p>
+          )}
+        </>
+      }
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="borrow-modal-title"
-        className="w-full max-w-lg rounded-xl border border-[#E7E5E4] bg-[#FFFFFF] p-6"
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-[#E7E5E4] pb-4">
+      <div className="mt-4 rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1C1917]">
+          <Calendar className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
+          <span>Already booked dates</span>
+        </div>
+        {tool.activeApprovedRanges.length === 0 ? (
+          <p className="mt-1 text-xs text-[#57534E]">
+            No approved bookings right now. Any upcoming dates are open.
+          </p>
+        ) : (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {tool.activeApprovedRanges.map((range, index) => (
+              <li
+                key={`${range.startDate}-${range.endDate}-${index}`}
+                className="rounded border border-[#E7E5E4] bg-[#FFFFFF] px-2 py-1 font-mono text-xs tabular-nums text-[#1C1917]"
+              >
+                {range.startDate} → {range.endDate}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <h2
-              id="borrow-modal-title"
-              className="text-lg font-semibold text-[#1C1917]"
+            <label
+              htmlFor="borrow-start-date"
+              className="block text-xs font-medium text-[#1C1917]"
             >
-              Request to borrow
-            </h2>
-            <p className="mt-0.5 text-sm font-medium text-[#57534E]">
-              {tool.name}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <CategoryBadge category={tool.category} />
-              <ConditionBadge condition={tool.condition} />
-              <span className="text-xs text-[#57534E]">
-                Listed by{" "}
-                <strong className="font-medium text-[#1C1917]">
-                  {tool.owner.displayName}
-                </strong>
-              </span>
-              {tool.owner.isTrustedLender && <TrustedLenderBadge />}
-            </div>
+              Pickup date
+            </label>
+            <input
+              id="borrow-start-date"
+              type="date"
+              required
+              autoFocus
+              min={minDate}
+              value={startDate}
+              onChange={(event) => {
+                const next = event.target.value;
+                setStartDate(next);
+                if (endDate < next) {
+                  setEndDate(next);
+                }
+              }}
+              className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums text-[#1C1917]"
+            />
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close borrow dialog"
-            className="rounded-md p-1.5 text-[#57534E] transition-colors hover:bg-[#F5F4F0] hover:text-[#1C1917]"
+          <div>
+            <label
+              htmlFor="borrow-end-date"
+              className="block text-xs font-medium text-[#1C1917]"
+            >
+              Return date
+            </label>
+            <input
+              id="borrow-end-date"
+              type="date"
+              required
+              min={startDate || minDate}
+              value={endDate}
+              onChange={(event) => setEndDate(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums text-[#1C1917]"
+            />
+          </div>
+        </div>
+
+        {hasValidRange && (
+          <p className="font-mono text-xs tabular-nums text-[#57534E]">
+            {loanDays}-day loan · 30-day max
+          </p>
+        )}
+
+        {spanTooLong && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="mt-4 rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1C1917]">
-            <Calendar className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
-            <span>Already booked dates</span>
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Borrow window cannot exceed 30 days.</span>
           </div>
-          {tool.activeApprovedRanges.length === 0 ? (
-            <p className="mt-1 text-xs text-[#57534E]">
-              No approved bookings right now. Any upcoming dates are open.
-            </p>
-          ) : (
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {tool.activeApprovedRanges.map((range, index) => (
-                <li
-                  key={`${range.startDate}-${range.endDate}-${index}`}
-                  className="rounded border border-[#E7E5E4] bg-[#FFFFFF] px-2 py-1 font-mono text-xs tabular-nums text-[#1C1917]"
-                >
-                  {range.startDate} → {range.endDate}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        )}
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label
-                htmlFor="borrow-start-date"
-                className="block text-xs font-medium text-[#1C1917]"
-              >
-                Pickup date
-              </label>
-              <input
-                id="borrow-start-date"
-                type="date"
-                required
-                autoFocus
-                min={minDate}
-                value={startDate}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setStartDate(next);
-                  if (endDate < next) {
-                    setEndDate(next);
-                  }
-                }}
-                className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums text-[#1C1917]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="borrow-end-date"
-                className="block text-xs font-medium text-[#1C1917]"
-              >
-                Return date
-              </label>
-              <input
-                id="borrow-end-date"
-                type="date"
-                required
-                min={startDate || minDate}
-                value={endDate}
-                onChange={(event) => setEndDate(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 font-mono text-sm tabular-nums text-[#1C1917]"
-              />
-            </div>
-          </div>
-
-          {spanTooLong && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Borrow window cannot exceed 30 days.</span>
-            </div>
-          )}
-
-          {conflictingRange && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>
-                Overlaps an approved booking (
-                <span className="font-mono tabular-nums">
-                  {conflictingRange.startDate} → {conflictingRange.endDate}
-                </span>
-                ). Pick another range.
+        {conflictingRange && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Overlaps an approved booking (
+              <span className="font-mono tabular-nums">
+                {conflictingRange.startDate} → {conflictingRange.endDate}
               </span>
-            </div>
-          )}
+              ). Pick another range.
+            </span>
+          </div>
+        )}
 
-          <div>
+        <div>
+          <div className="flex items-center justify-between">
             <label
               htmlFor="borrow-note"
               className="block text-xs font-medium text-[#1C1917]"
@@ -266,46 +246,41 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
               Note to neighbor{" "}
               <span className="font-normal text-[#57534E]">(optional)</span>
             </label>
-            <textarea
-              id="borrow-note"
-              rows={3}
-              maxLength={500}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Share what you are working on or preferred pickup window."
-              className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]"
-            />
+            <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
+              {note.length}/500
+            </span>
           </div>
+          <textarea
+            id="borrow-note"
+            rows={3}
+            maxLength={500}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="Share what you are working on or preferred pickup window."
+            className="mt-1 w-full rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-2 text-sm text-[#1C1917] placeholder:text-[#78716C]"
+          />
+        </div>
 
-          {error && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-[#B91C1C]"
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-          )}
+        {error && <ErrorBanner message={error} compact />}
 
-          <div className="flex items-center justify-end gap-2 border-t border-[#E7E5E4] pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-4 py-2 text-sm font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting || spanTooLong || Boolean(conflictingRange)}
-              className="rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {submitting ? "Sending request..." : "Send borrow request"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex items-center justify-end gap-2 border-t border-[#E7E5E4] pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-4 py-2 text-sm font-medium text-[#1C1917] transition-colors hover:bg-[#FAF9F6]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={submitting || spanTooLong || Boolean(conflictingRange)}
+            className="rounded-lg bg-[#C2410C] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#9A3412] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {submitting ? "Sending request..." : "Send borrow request"}
+          </button>
+        </div>
+      </form>
+    </ModalDialog>
   );
 }

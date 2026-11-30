@@ -4,10 +4,11 @@ import {
   type NextFetchEvent,
   type NextRequest,
 } from "next/server";
+import { isConfiguredClerkKey } from "./lib/env";
 
-const hasClerkEnv = Boolean(
-  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY
-);
+const hasClerkEnv =
+  isConfiguredClerkKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) &&
+  isConfiguredClerkKey(process.env.CLERK_SECRET_KEY);
 
 const clerkProxy = clerkMiddleware();
 

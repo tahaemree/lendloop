@@ -137,6 +137,25 @@ export function LoanStatusBadge({
   }
 }
 
+export function DeliveryStatusBadge({ status }: { status: string }) {
+  const style =
+    status === "sent"
+      ? "border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]"
+      : status === "failed"
+        ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
+        : status === "pending"
+          ? "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]"
+          : "border-[#E7E5E4] bg-[#F5F4F0] text-[#57534E]";
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-xs font-medium ${style}`}
+    >
+      {status}
+    </span>
+  );
+}
+
 export function AutomationBadge({
   lastReminderSentAt,
   reminderCount = 0,
@@ -155,19 +174,14 @@ export function AutomationBadge({
     return null;
   }
 
-  const latestStatus = latestEvent?.status ?? latestEvent?.deliveryStatus;
-  const isFailure = latestStatus === "failed" || latestStatus === "error";
+  const isFailure = latestEvent?.deliveryStatus === "failed";
 
   let text = "";
   let title: string | undefined;
   if (isFailure) {
-    const ts = latestEvent?.sentAt ?? latestEvent?.createdAt;
-    text = ts
-      ? `Notification failed · ${formatRelativeTime(ts)}`
-      : "Notification failed";
+    text = `Notification failed · ${formatRelativeTime(latestEvent.createdAt)}`;
     title =
-      latestEvent?.errorDetail ??
-      latestEvent?.errorMessage ??
+      latestEvent.errorDetail ??
       "Automated notification delivery failed. An admin can inspect the Automation Events Log.";
   } else if (lastReminderSentAt) {
     text = `Reminder sent ${formatRelativeTime(lastReminderSentAt)}`;
@@ -177,11 +191,8 @@ export function AutomationBadge({
   } else if (reminderCount > 0) {
     text = `${reminderCount} reminder${reminderCount === 1 ? "" : "s"} sent`;
   } else if (latestEvent) {
-    const label = (latestEvent.eventType ?? latestEvent.type ?? "activity")
-      .replaceAll("_", " ")
-      .replace(/\./g, " ");
-    const ts = latestEvent.sentAt ?? latestEvent.createdAt;
-    text = ts ? `${label} · ${formatRelativeTime(ts)}` : label;
+    const label = latestEvent.eventType.replaceAll("_", " ");
+    text = `${label} · ${formatRelativeTime(latestEvent.createdAt)}`;
     title = latestEvent.summary;
   }
 

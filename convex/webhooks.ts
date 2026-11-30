@@ -201,7 +201,7 @@ export const sendLoanEvent = internalAction({
             "X-LendLoop-Signature": signature,
           },
           body: rawBody,
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(8000),
         });
 
         if (response.ok) {

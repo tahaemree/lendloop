@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { AlertCircle, Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { extractErrorMessage } from "../lib/constants";
+import { ErrorBanner } from "./ErrorBanner";
 import {
   AvailabilityBadge,
   CategoryBadge,
@@ -63,15 +64,7 @@ export function MyListingsTab() {
         </button>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3.5 text-sm text-[#B91C1C]"
-        >
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} />}
 
       {listings === undefined ? (
         <div

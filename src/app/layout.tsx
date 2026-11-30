@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ClerkProvider } from "@clerk/nextjs";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ConvexClientProvider } from "../components/ConvexClientProvider";
+import { isConfiguredClerkKey, parseValidConvexUrl } from "../lib/env";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -32,11 +33,16 @@ function AppShellFallback() {
 }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
-  const hasClerkKey = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
-  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL ?? "";
+  const hasClerkKey = isConfiguredClerkKey(
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+  );
+  const convexUrl = parseValidConvexUrl(process.env.NEXT_PUBLIC_CONVEX_URL);
 
   const content = (
-    <ConvexClientProvider convexUrl={convexUrl} hasClerkKey={hasClerkKey}>
+    <ConvexClientProvider
+      convexUrl={convexUrl ?? ""}
+      hasClerkKey={hasClerkKey}
+    >
       {children}
     </ConvexClientProvider>
   );

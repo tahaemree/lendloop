@@ -82,6 +82,19 @@ export function SetupNotice({
                 </p>
               </div>
             )}
+
+            <div className="rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] p-4">
+              <p className="font-medium text-[#1C1917]">
+                Reviewing locally without live keys?
+              </p>
+              <p className="mt-1 text-xs text-[#57534E]">
+                You can run the full Convex + frontend test suite right now with{" "}
+                <code className="rounded bg-[#FFFFFF] px-1.5 py-0.5 font-mono text-[#1C1917]">
+                  npm run test:once
+                </code>{" "}
+                — no Clerk or Convex keys required.
+              </p>
+            </div>
           </div>
         </div>
       </main>

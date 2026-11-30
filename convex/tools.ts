@@ -43,6 +43,21 @@ function isToolAvailableToday(
   return !approvedLoans.some((loan) => loan.startDate <= todayUTC);
 }
 
+function groupLoansByToolId(
+  loans: ReadonlyArray<Doc<"loans">>,
+): Map<Id<"tools">, Doc<"loans">[]> {
+  const byTool = new Map<Id<"tools">, Doc<"loans">[]>();
+  for (const loan of loans) {
+    const list = byTool.get(loan.toolId);
+    if (list) {
+      list.push(loan);
+    } else {
+      byTool.set(loan.toolId, [loan]);
+    }
+  }
+  return byTool;
+}
+
 /**
  * Unauthenticated public landing projection.
  * Strictly returns ONLY { _id, name, category } for active tools available today.
@@ -117,15 +132,7 @@ export const listBrowse = query({
         )
       : activeTools;
 
-    const approvedByTool = new Map<Id<"tools">, Doc<"loans">[]>();
-    for (const loan of approvedLoans) {
-      const list = approvedByTool.get(loan.toolId);
-      if (list) {
-        list.push(loan);
-      } else {
-        approvedByTool.set(loan.toolId, [loan]);
-      }
-    }
+    const approvedByTool = groupLoansByToolId(approvedLoans);
 
     const uniqueOwnerIds = Array.from(
       new Set(filteredTools.map((tool) => tool.ownerId)),
@@ -220,15 +227,7 @@ export const listMine = query({
       );
     }
 
-    const approvedByTool = new Map<Id<"tools">, Doc<"loans">[]>();
-    for (const loan of approvedLoans) {
-      const list = approvedByTool.get(loan.toolId);
-      if (list) {
-        list.push(loan);
-      } else {
-        approvedByTool.set(loan.toolId, [loan]);
-      }
-    }
+    const approvedByTool = groupLoansByToolId(approvedLoans);
 
     return myTools
       .map((tool) => {

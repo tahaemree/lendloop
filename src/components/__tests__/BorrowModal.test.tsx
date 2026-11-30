@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../../lib/convex";
+import { BorrowModal, type BorrowModalTool } from "../BorrowModal";
+
+const mockRequestBorrow = vi.fn();
+
+vi.mock("convex/react", () => ({
+  useMutation: () => mockRequestBorrow,
+}));
+
+let container: HTMLDivElement;
+let root: Root;
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  );
+  descriptor?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+  mockRequestBorrow.mockReset();
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
+    true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    root.unmount();
+  });
+  container.remove();
+  vi.useRealTimers();
+});
+
+const sampleTool: BorrowModalTool = {
+  _id: "tool_1" as Id<"tools">,
+  name: "Bosch Orbital Sander",
+  category: "power_tools",
+  condition: "like_new",
+  description: "Includes 80/120/220 grit pads and dust bag.",
+  activeApprovedRanges: [{ startDate: "2026-12-05", endDate: "2026-12-07" }],
+  owner: {
+    _id: "user_1" as Id<"users">,
+    displayName: "Maya Lin",
+    isTrustedLender: true,
+  },
+};
+
+describe("BorrowModal", () => {
+  it("renders tool description, booked ranges, and enforces overlap and 30-day limits", async () => {
+    await act(async () => {
+      root.render(
+        <BorrowModal
+          tool={sampleTool}
+          onClose={vi.fn()}
+          onSuccess={vi.fn()}
+        />
+      );
+    });
+
+    expect(container.textContent).toContain(
+      "Includes 80/120/220 grit pads and dust bag."
+    );
+    expect(container.textContent).toContain("2026-12-05 → 2026-12-07");
+    expect(container.textContent).toContain("1-day loan · 30-day max");
+
+    const startInput = container.querySelector(
+      "#borrow-start-date"
+    ) as HTMLInputElement;
+    const endInput = container.querySelector(
+      "#borrow-end-date"
+    ) as HTMLInputElement;
+    const submitBtn = container.querySelector(
+      'button[type="submit"]'
+    ) as HTMLButtonElement;
+
+    // Trigger overlap warning
+    await act(async () => {
+      setInputValue(startInput, "2026-12-04");
+      setInputValue(endInput, "2026-12-06");
+    });
+
+    expect(container.textContent).toContain("Overlaps an approved booking");
+    expect(submitBtn.disabled).toBe(true);
+
+    // Trigger > 30-day limit warning
+    await act(async () => {
+      setInputValue(startInput, "2026-12-10");
+      setInputValue(endInput, "2027-01-15");
+    });
+
+    expect(container.textContent).toContain(
+      "Borrow window cannot exceed 30 days."
+    );
+    expect(submitBtn.disabled).toBe(true);
+    expect(mockRequestBorrow).not.toHaveBeenCalled();
+  });
+});
