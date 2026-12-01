@@ -3,15 +3,11 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { requireUser } from "./lib/auth";
+import { getTodayUTC, rangesOverlap } from "./lib/dates";
 import {
-  daysBetweenUTC,
-  getTodayUTC,
-  isValidIsoDate,
-  rangesOverlap,
-} from "./lib/dates";
-
-const MAX_LOAN_SPAN_DAYS = 30;
-const MAX_NOTE_LENGTH = 500;
+  validateBorrowDatesInput,
+  validateLoanNoteInput,
+} from "./lib/validation";
 
 export const requestBorrow = mutation({
   args: {
@@ -38,48 +34,27 @@ export const requestBorrow = mutation({
       });
     }
 
-    if (!isValidIsoDate(args.startDate) || !isValidIsoDate(args.endDate)) {
-      throw new ConvexError({
-        code: "VALIDATION_ERROR",
-        message: "Dates must be valid YYYY-MM-DD calendar dates.",
-      });
-    }
-
     const todayUTC = getTodayUTC();
-    if (args.startDate < todayUTC) {
+    const datesValidation = validateBorrowDatesInput(
+      args.startDate,
+      args.endDate,
+      todayUTC,
+    );
+    if (!datesValidation.ok) {
       throw new ConvexError({
         code: "VALIDATION_ERROR",
-        message: "Start date cannot be in the past.",
+        message: datesValidation.message,
       });
     }
 
-    if (args.startDate > args.endDate) {
+    const noteValidation = validateLoanNoteInput(args.note);
+    if (!noteValidation.ok) {
       throw new ConvexError({
         code: "VALIDATION_ERROR",
-        message: "End date must be on or after start date.",
+        message: noteValidation.message,
       });
     }
-
-    if (daysBetweenUTC(args.startDate, args.endDate) > MAX_LOAN_SPAN_DAYS) {
-      throw new ConvexError({
-        code: "VALIDATION_ERROR",
-        message: "Borrow window cannot exceed 30 days.",
-      });
-    }
-
-    let note: string | undefined;
-    if (args.note !== undefined) {
-      const trimmed = args.note.trim();
-      if (trimmed.length > MAX_NOTE_LENGTH) {
-        throw new ConvexError({
-          code: "VALIDATION_ERROR",
-          message: "Note cannot exceed 500 characters.",
-        });
-      }
-      if (trimmed.length > 0) {
-        note = trimmed;
-      }
-    }
+    const note = noteValidation.note;
 
     const [approvedLoans, pendingLoans] = await Promise.all([
       ctx.db

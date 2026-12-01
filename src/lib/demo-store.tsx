@@ -9,14 +9,17 @@ import {
   type ReactNode,
 } from "react";
 import {
-  daysBetweenUTC,
-  isValidIsoDate,
   rangesOverlap,
   todayIsoDate,
   type AutomationEventSummary,
   type ToolCategory,
   type ToolCondition,
 } from "./constants";
+import {
+  validateBorrowDatesInput,
+  validateLoanNoteInput,
+  validateToolInput,
+} from "../../convex/lib/validation";
 import type { Id } from "./convex";
 import {
   buildInitialDemoState,
@@ -27,9 +30,6 @@ import {
 } from "./demo-seed";
 
 export type { DemoPersona };
-
-const MAX_LOAN_SPAN_DAYS = 30;
-const MAX_NOTE_LENGTH = 500;
 
 export interface DemoStoreValue {
   persona: DemoPersona;
@@ -60,15 +60,12 @@ function applyDemoMutation(
 
     case "tools:create": {
       if (!currentUser) throw new Error("Sign in required.");
-      const name = String(args.name ?? "").trim();
-      const description = String(args.description ?? "").trim();
-      if (name.length < 2 || name.length > 80) {
-        throw new Error("Tool name must be between 2 and 80 characters.");
-      }
-      if (description.length < 3 || description.length > 500) {
-        throw new Error(
-          "Tool description must be between 3 and 500 characters."
-        );
+      const validated = validateToolInput(
+        String(args.name ?? ""),
+        String(args.description ?? "")
+      );
+      if (!validated.ok) {
+        throw new Error(validated.message);
       }
       const newId = `demo_tool_${prev.nextIdCounter}` as Id<"tools">;
       const nextState: DemoState = {
@@ -78,10 +75,10 @@ function applyDemoMutation(
           {
             _id: newId,
             ownerId: currentUser._id,
-            name,
+            name: validated.name,
             category: args.category as ToolCategory,
             condition: args.condition as ToolCondition,
-            description,
+            description: validated.description,
             createdAt: now,
             updatedAt: now,
           },
@@ -99,15 +96,12 @@ function applyDemoMutation(
       if (tool.ownerId !== currentUser._id) {
         throw new Error("Only the tool owner can edit this tool.");
       }
-      const name = String(args.name ?? "").trim();
-      const description = String(args.description ?? "").trim();
-      if (name.length < 2 || name.length > 80) {
-        throw new Error("Tool name must be between 2 and 80 characters.");
-      }
-      if (description.length < 3 || description.length > 500) {
-        throw new Error(
-          "Tool description must be between 3 and 500 characters."
-        );
+      const validated = validateToolInput(
+        String(args.name ?? ""),
+        String(args.description ?? "")
+      );
+      if (!validated.ok) {
+        throw new Error(validated.message);
       }
       const nextState: DemoState = {
         ...prev,
@@ -115,10 +109,10 @@ function applyDemoMutation(
           t._id === toolId
             ? {
                 ...t,
-                name,
+                name: validated.name,
                 category: args.category as ToolCategory,
                 condition: args.condition as ToolCondition,
-                description,
+                description: validated.description,
                 updatedAt: now,
               }
             : t
@@ -183,29 +177,18 @@ function applyDemoMutation(
       if (tool.ownerId === currentUser._id) {
         throw new Error("You cannot borrow your own tool.");
       }
-      if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
-        throw new Error("Dates must be valid YYYY-MM-DD calendar dates.");
-      }
-      if (startDate < todayUTC) {
-        throw new Error("Start date cannot be in the past.");
-      }
-      if (endDate < startDate) {
-        throw new Error("End date must be on or after start date.");
-      }
-      if (daysBetweenUTC(startDate, endDate) > MAX_LOAN_SPAN_DAYS) {
-        throw new Error("Borrow window cannot exceed 30 days.");
+      const dateCheck = validateBorrowDatesInput(startDate, endDate, todayUTC);
+      if (!dateCheck.ok) {
+        throw new Error(dateCheck.message);
       }
 
-      let note: string | undefined;
-      if (args.note !== undefined) {
-        const trimmed = String(args.note).trim();
-        if (trimmed.length > MAX_NOTE_LENGTH) {
-          throw new Error("Note cannot exceed 500 characters.");
-        }
-        if (trimmed.length > 0) {
-          note = trimmed;
-        }
+      const noteCheck = validateLoanNoteInput(
+        args.note !== undefined ? String(args.note) : undefined
+      );
+      if (!noteCheck.ok) {
+        throw new Error(noteCheck.message);
       }
+      const note = noteCheck.note;
 
       const approvedOverlap = prev.loans.some(
         (l) =>

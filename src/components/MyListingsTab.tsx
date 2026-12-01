@@ -31,10 +31,17 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const cancelConfirmRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingRestoreFocusIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (confirmDeleteId) {
+      pendingRestoreFocusIdRef.current = null;
       cancelConfirmRef.current?.focus();
+    } else if (pendingRestoreFocusIdRef.current) {
+      const restoreId = pendingRestoreFocusIdRef.current;
+      pendingRestoreFocusIdRef.current = null;
+      triggerRefs.current[restoreId]?.focus();
     }
   }, [confirmDeleteId]);
 
@@ -191,8 +198,10 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
                         <button
                           ref={cancelConfirmRef}
                           type="button"
-                          autoFocus
-                          onClick={() => setConfirmDeleteId(null)}
+                          onClick={() => {
+                            pendingRestoreFocusIdRef.current = tool._id;
+                            setConfirmDeleteId(null);
+                          }}
                           disabled={isDeleting}
                           className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF9F6]"
                         >
@@ -219,6 +228,9 @@ export function MyListingsTab({ onViewIncoming }: MyListingsTabProps) {
                           Edit
                         </button>
                         <button
+                          ref={(el) => {
+                            triggerRefs.current[tool._id] = el;
+                          }}
                           type="button"
                           disabled={tool.approvedCount > 0}
                           onClick={() => setConfirmDeleteId(tool._id)}

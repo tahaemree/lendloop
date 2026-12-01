@@ -51,10 +51,17 @@ export function AdminPanelTab() {
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const cancelRemoveRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingRestoreFocusIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (confirmRemoveToolId) {
+      pendingRestoreFocusIdRef.current = null;
       cancelRemoveRef.current?.focus();
+    } else if (pendingRestoreFocusIdRef.current) {
+      const restoreId = pendingRestoreFocusIdRef.current;
+      pendingRestoreFocusIdRef.current = null;
+      triggerRefs.current[restoreId]?.focus();
     }
   }, [confirmRemoveToolId]);
 
@@ -297,9 +304,11 @@ export function AdminPanelTab() {
                             <button
                               ref={cancelRemoveRef}
                               type="button"
-                              autoFocus
                               disabled={isRemoving}
-                              onClick={() => setConfirmRemoveToolId(null)}
+                              onClick={() => {
+                                pendingRestoreFocusIdRef.current = tool._id;
+                                setConfirmRemoveToolId(null);
+                              }}
                               className="rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#1C1917]"
                             >
                               Cancel
@@ -313,6 +322,9 @@ export function AdminPanelTab() {
                               </span>
                             )}
                             <button
+                              ref={(el) => {
+                                triggerRefs.current[tool._id] = el;
+                              }}
                               type="button"
                               disabled={hasActiveLoan}
                               title={

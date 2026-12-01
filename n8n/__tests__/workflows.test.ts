@@ -195,7 +195,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
         recipientDisplayName: "Alice",
         recipientEmail: "alice@example.com",
         actorDisplayName: "Bob",
-        occurredAt: "2026-12-01T10:00:00.000Z",
+        occurredAt: 1796126400000,
       };
       const rawBody = JSON.stringify(payload);
       const ts = String(Math.floor(Date.now() / 1000));
@@ -248,7 +248,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
         loanId: "loan_1",
         toolName: "Cordless Drill",
         recipientRole: "owner",
-        occurredAt: "2026-12-01T10:00:00.000Z",
+        occurredAt: 1796126400000,
         subject: "New borrow request: Cordless Drill",
         channel: "notification",
       });

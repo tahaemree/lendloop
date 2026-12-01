@@ -15,6 +15,13 @@ import {
   verifySignedRequest,
 } from "../lib/hmac";
 import { sanitizeLogText } from "../lib/sanitize";
+import {
+  LOAN_VALIDATION_LIMITS,
+  TOOL_VALIDATION_LIMITS,
+  validateBorrowDatesInput,
+  validateLoanNoteInput,
+  validateToolInput,
+} from "../lib/validation";
 import schema from "../schema";
 
 const modules = import.meta.glob([
@@ -1869,5 +1876,98 @@ describe("LendLoop Convex backend", () => {
     ).toBe(true);
 
     await t.finishAllScheduledFunctions(() => {});
+  });
+
+  it("11. Pure validation helpers + by_category_deleted_at prevents soft-deleted tools from crowding out or leaking into listBrowse({ category })", async () => {
+    // Pure validation unit assertions
+    expect(TOOL_VALIDATION_LIMITS).toEqual({
+      minNameLength: 2,
+      maxNameLength: 80,
+      minDescriptionLength: 3,
+      maxDescriptionLength: 500,
+    });
+    expect(LOAN_VALIDATION_LIMITS).toEqual({
+      maxSpanDays: 30,
+      maxNoteLength: 500,
+    });
+    expect(validateToolInput("  Drill ", "  Cordless 18V  ")).toEqual({
+      ok: true,
+      name: "Drill",
+      description: "Cordless 18V",
+    });
+    expect(validateToolInput("A", "Valid desc")).toEqual({
+      ok: false,
+      message: "Tool name must be between 2 and 80 characters.",
+    });
+    expect(validateToolInput("Drill", "ab")).toEqual({
+      ok: false,
+      message: "Tool description must be at least 3 characters.",
+    });
+    expect(validateToolInput("Drill", "x".repeat(501))).toEqual({
+      ok: false,
+      message: "Tool description cannot exceed 500 characters.",
+    });
+    expect(
+      validateBorrowDatesInput("2026-05-01", "2026-05-05", "2026-05-01"),
+    ).toEqual({ ok: true });
+    expect(
+      validateBorrowDatesInput("2026-04-30", "2026-05-05", "2026-05-01"),
+    ).toEqual({
+      ok: false,
+      message: "Start date cannot be in the past.",
+    });
+    expect(
+      validateBorrowDatesInput("2026-05-01", "2026-06-05", "2026-05-01"),
+    ).toEqual({
+      ok: false,
+      message: "Borrow window cannot exceed 30 days.",
+    });
+    expect(validateLoanNoteInput("   ")).toEqual({ ok: true });
+    expect(validateLoanNoteInput("  Needed for fence  ")).toEqual({
+      ok: true,
+      note: "Needed for fence",
+    });
+    expect(validateLoanNoteInput("n".repeat(501))).toEqual({
+      ok: false,
+      message: "Note cannot exceed 500 characters.",
+    });
+
+    // by_category_deleted_at index isolation: 510 newer soft-deleted tools in "garden"
+    // must NOT crowd out an older active "garden" tool or leak into listBrowse({ category: "garden" })
+    const t = convexTest(schema, modules);
+    const { alice, bob, aliceId } = await setupUsers(t);
+
+    const activeGardenId = await alice.mutation(api.tools.create, {
+      name: "Active Pruning Shears",
+      category: "garden",
+      condition: "like_new",
+      description: "Bypass hand pruners for rose bushes",
+    });
+
+    const deletedIds: Id<"tools">[] = [];
+    await t.run(async (ctx) => {
+      const newerBase = Date.now() + 10_000;
+      for (let i = 0; i < 510; i++) {
+        const deletedId = await ctx.db.insert("tools", {
+          ownerId: aliceId,
+          name: `Archived Rake #${i}`,
+          category: "garden",
+          condition: "fair",
+          description: "Soft-deleted tool that should never appear",
+          deletedAt: newerBase + i,
+          createdAt: newerBase + i,
+          updatedAt: newerBase + i,
+        });
+        deletedIds.push(deletedId);
+      }
+    });
+
+    const gardenBrowse = await bob.query(api.tools.listBrowse, {
+      category: "garden",
+    });
+    expect(gardenBrowse.map((item) => item._id)).toEqual([activeGardenId]);
+    expect(
+      gardenBrowse.some((item) => deletedIds.includes(item._id)),
+    ).toBe(false);
   });
 });

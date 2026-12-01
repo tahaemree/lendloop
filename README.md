@@ -217,6 +217,8 @@ npx convex run users:promoteAdminByClerkId '{"clerkId":"user_yourClerkId"}'
 npx convex run seed:seedDemoNeighborhood
 ```
 
+> **Note on Admin Demotion:** Removing an ID or email from `ADMIN_CLERK_USER_IDS` / `ADMIN_EMAILS` does not automatically demote existing admins (`users:syncCurrentUser` preserves existing roles); run `npx convex run users:demoteAdminByClerkId '{"clerkId":"user_yourClerkId"}'` to revoke admin access.
+
 ### 7. Verify Deliveries Locally
 ```bash
 npm run verify:hmac -- --post-sink

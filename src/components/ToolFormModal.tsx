@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { TOOL_VALIDATION_LIMITS } from "../../convex/lib/validation";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation } from "../lib/convex-hooks";
 import {
@@ -56,12 +57,32 @@ export function ToolFormModal({
     const trimmedName = name.trim();
     const trimmedDescription = description.trim();
 
-    if (trimmedName.length < 2) {
-      setError("Tool name must be at least 2 characters.");
+    if (trimmedName.length < TOOL_VALIDATION_LIMITS.minNameLength) {
+      setError(
+        `Tool name must be at least ${TOOL_VALIDATION_LIMITS.minNameLength} characters.`
+      );
       return;
     }
-    if (trimmedDescription.length < 3) {
-      setError("Please add a brief description (at least 3 characters).");
+    if (trimmedName.length > TOOL_VALIDATION_LIMITS.maxNameLength) {
+      setError(
+        `Tool name cannot exceed ${TOOL_VALIDATION_LIMITS.maxNameLength} characters.`
+      );
+      return;
+    }
+    if (
+      trimmedDescription.length < TOOL_VALIDATION_LIMITS.minDescriptionLength
+    ) {
+      setError(
+        `Please add a brief description (at least ${TOOL_VALIDATION_LIMITS.minDescriptionLength} characters).`
+      );
+      return;
+    }
+    if (
+      trimmedDescription.length > TOOL_VALIDATION_LIMITS.maxDescriptionLength
+    ) {
+      setError(
+        `Tool description cannot exceed ${TOOL_VALIDATION_LIMITS.maxDescriptionLength} characters.`
+      );
       return;
     }
 
@@ -114,7 +135,7 @@ export function ToolFormModal({
               Tool name
             </label>
             <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
-              {name.length}/80
+              {name.length}/{TOOL_VALIDATION_LIMITS.maxNameLength}
             </span>
           </div>
           <input
@@ -122,7 +143,7 @@ export function ToolFormModal({
             type="text"
             required
             data-autofocus
-            maxLength={80}
+            maxLength={TOOL_VALIDATION_LIMITS.maxNameLength}
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g., DeWalt 20V Cordless Hammer Drill"
@@ -187,14 +208,14 @@ export function ToolFormModal({
               Description &amp; accessories
             </label>
             <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
-              {description.length}/500
+              {description.length}/{TOOL_VALIDATION_LIMITS.maxDescriptionLength}
             </span>
           </div>
           <textarea
             id="tool-description"
             rows={3}
             required
-            maxLength={500}
+            maxLength={TOOL_VALIDATION_LIMITS.maxDescriptionLength}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             placeholder="Include batteries, blades, safety notes, or porch pickup hours."

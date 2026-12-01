@@ -108,5 +108,15 @@ describe("MyListingsTab", () => {
     ) as HTMLButtonElement;
     expect(cancelBtn).toBeTruthy();
     expect(document.activeElement).toBe(cancelBtn);
+
+    // Cancelling inline Delete restores focus cleanly back to the Delete trigger button
+    await act(async () => {
+      cancelBtn.click();
+    });
+    const restoredDeleteBtn = Array.from(
+      drillCard.querySelectorAll("button")
+    ).find((btn) => btn.textContent?.includes("Delete")) as HTMLButtonElement;
+    expect(restoredDeleteBtn).toBeTruthy();
+    expect(document.activeElement).toBe(restoredDeleteBtn);
   });
 });

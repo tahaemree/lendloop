@@ -34,7 +34,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_owner", ["ownerId"])
-    .index("by_category", ["category"])
+    .index("by_category_deleted_at", ["category", "deletedAt"])
     .index("by_deleted_at", ["deletedAt"]),
 
   loans: defineTable({

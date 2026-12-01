@@ -74,6 +74,9 @@ describe("BorrowModal", () => {
     );
     expect(container.textContent).toContain("2026-12-05 → 2026-12-07");
     expect(container.textContent).toContain("Same-day loan · max 30-day span");
+    expect(container.textContent).toContain(
+      "Pickup & return dates follow UTC calendar days."
+    );
 
     const startInput = container.querySelector(
       "#borrow-start-date"

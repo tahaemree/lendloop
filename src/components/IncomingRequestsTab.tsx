@@ -7,6 +7,7 @@ import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage, sortLoansByPriority } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
 import { LoanCardShell } from "./LoanCardShell";
+import { LoanFilterBar } from "./LoanFilterBar";
 import { StatusBanner } from "./StatusBanner";
 
 export function IncomingRequestsTab() {
@@ -61,51 +62,16 @@ export function IncomingRequestsTab() {
 
   return (
     <section aria-labelledby="incoming-requests-heading" className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2
-            id="incoming-requests-heading"
-            className="text-base font-semibold text-[#1C1917]"
-          >
-            Incoming borrow requests
-          </h2>
-          <p className="text-sm text-[#57534E]">
-            Approve pickup dates, decline conflicts, and mark tools returned
-            once they are back.
-          </p>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Filter incoming requests"
-          className="inline-flex self-start rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] p-0.5 sm:self-auto"
-        >
-          <button
-            type="button"
-            onClick={() => setFilterMode("active")}
-            aria-pressed={filterMode === "active"}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              filterMode === "active"
-                ? "bg-[#1C1917] text-white"
-                : "text-[#57534E] hover:text-[#1C1917]"
-            }`}
-          >
-            Active
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode("all")}
-            aria-pressed={filterMode === "all"}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              filterMode === "all"
-                ? "bg-[#1C1917] text-white"
-                : "text-[#57534E] hover:text-[#1C1917]"
-            }`}
-          >
-            All
-          </button>
-        </div>
-      </div>
+      <LoanFilterBar
+        headingId="incoming-requests-heading"
+        title="Incoming borrow requests"
+        description="Approve pickup dates, decline conflicts, and mark tools returned once they are back."
+        filterLabel="Filter incoming requests"
+        filterMode={filterMode}
+        onFilterChange={setFilterMode}
+        shownCount={visibleRequests?.length}
+        totalCount={requests?.length}
+      />
 
       {statusMessage && (
         <StatusBanner

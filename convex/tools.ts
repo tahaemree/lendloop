@@ -4,37 +4,18 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import { getTodayUTC } from "./lib/dates";
+import { validateToolInput } from "./lib/validation";
 import { toolCategoryValidator, toolConditionValidator } from "./lib/validators";
 
-const MIN_NAME_LENGTH = 2;
-const MAX_NAME_LENGTH = 80;
-const MIN_DESCRIPTION_LENGTH = 3;
-const MAX_DESCRIPTION_LENGTH = 500;
-
 function validateToolFields(nameInput: string, descriptionInput: string) {
-  const name = nameInput.trim();
-  const description = descriptionInput.trim();
-
-  if (name.length < MIN_NAME_LENGTH || name.length > MAX_NAME_LENGTH) {
+  const result = validateToolInput(nameInput, descriptionInput);
+  if (!result.ok) {
     throw new ConvexError({
       code: "VALIDATION_ERROR",
-      message: `Tool name must be between ${MIN_NAME_LENGTH} and ${MAX_NAME_LENGTH} characters.`,
+      message: result.message,
     });
   }
-  if (description.length < MIN_DESCRIPTION_LENGTH) {
-    throw new ConvexError({
-      code: "VALIDATION_ERROR",
-      message: `Tool description must be at least ${MIN_DESCRIPTION_LENGTH} characters.`,
-    });
-  }
-  if (description.length > MAX_DESCRIPTION_LENGTH) {
-    throw new ConvexError({
-      code: "VALIDATION_ERROR",
-      message: `Tool description cannot exceed ${MAX_DESCRIPTION_LENGTH} characters.`,
-    });
-  }
-
-  return { name, description };
+  return { name: result.name, description: result.description };
 }
 
 function isToolAvailableToday(
@@ -113,8 +94,9 @@ export const listBrowse = query({
     const toolsQuery = args.category
       ? ctx.db
           .query("tools")
-          .withIndex("by_category", (q) => q.eq("category", args.category!))
-          .filter((q) => q.eq(q.field("deletedAt"), undefined))
+          .withIndex("by_category_deleted_at", (q) =>
+            q.eq("category", args.category!).eq("deletedAt", undefined),
+          )
       : ctx.db
           .query("tools")
           .withIndex("by_deleted_at", (q) => q.eq("deletedAt", undefined));

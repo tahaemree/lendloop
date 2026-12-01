@@ -6,6 +6,7 @@ import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage, sortLoansByPriority } from "../lib/constants";
 import { ErrorBanner } from "./ErrorBanner";
 import { LoanCardShell } from "./LoanCardShell";
+import { LoanFilterBar } from "./LoanFilterBar";
 import { StatusBanner } from "./StatusBanner";
 import { TrustedLenderBadge } from "./StatusBadges";
 
@@ -52,51 +53,16 @@ export function MyRequestsTab({ onBrowseTools }: MyRequestsTabProps) {
 
   return (
     <section aria-labelledby="my-requests-heading" className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2
-            id="my-requests-heading"
-            className="text-base font-semibold text-[#1C1917]"
-          >
-            Your borrow requests
-          </h2>
-          <p className="text-sm text-[#57534E]">
-            Track approvals, due dates, and return reminders for tools you
-            borrow.
-          </p>
-        </div>
-
-        <div
-          role="group"
-          aria-label="Filter borrow requests"
-          className="inline-flex self-start rounded-lg border border-[#E7E5E4] bg-[#FFFFFF] p-0.5 sm:self-auto"
-        >
-          <button
-            type="button"
-            onClick={() => setFilterMode("active")}
-            aria-pressed={filterMode === "active"}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              filterMode === "active"
-                ? "bg-[#1C1917] text-white"
-                : "text-[#57534E] hover:text-[#1C1917]"
-            }`}
-          >
-            Active
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterMode("all")}
-            aria-pressed={filterMode === "all"}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-              filterMode === "all"
-                ? "bg-[#1C1917] text-white"
-                : "text-[#57534E] hover:text-[#1C1917]"
-            }`}
-          >
-            All
-          </button>
-        </div>
-      </div>
+      <LoanFilterBar
+        headingId="my-requests-heading"
+        title="Your borrow requests"
+        description="Track approvals, due dates, and return reminders for tools you borrow."
+        filterLabel="Filter borrow requests"
+        filterMode={filterMode}
+        onFilterChange={setFilterMode}
+        shownCount={visibleRequests?.length}
+        totalCount={requests?.length}
+      />
 
       {statusMessage && (
         <StatusBanner

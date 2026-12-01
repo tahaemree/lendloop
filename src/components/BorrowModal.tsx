@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { AlertCircle, Calendar, Info } from "lucide-react";
+import { LOAN_VALIDATION_LIMITS } from "../../convex/lib/validation";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation } from "../lib/convex-hooks";
 import {
@@ -82,7 +83,8 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
   const hasValidRange = Boolean(startDate && endDate && endDate >= startDate);
   const spanDays = hasValidRange ? daysBetweenUTC(startDate, endDate) : 0;
   const loanDays = spanDays + 1;
-  const spanTooLong = hasValidRange && spanDays > 30;
+  const spanTooLong =
+    hasValidRange && spanDays > LOAN_VALIDATION_LIMITS.maxSpanDays;
 
   const conflictingRange = hasValidRange
     ? tool.activeApprovedRanges.find((range) =>
@@ -107,7 +109,9 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
       return;
     }
     if (spanTooLong) {
-      setError("Borrow window cannot exceed 30 days.");
+      setError(
+        `Borrow window cannot exceed ${LOAN_VALIDATION_LIMITS.maxSpanDays} days.`
+      );
       return;
     }
     if (conflictingRange) {
@@ -258,11 +262,16 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
         )}
 
         {hasValidRange && (
-          <p className="font-mono text-xs tabular-nums text-[#57534E]">
-            {spanDays === 0
-              ? "Same-day loan · max 30-day span"
-              : `${loanDays} days (${spanDays}-day span · 30-day max)`}
-          </p>
+          <div className="space-y-0.5">
+            <p className="font-mono text-xs tabular-nums text-[#57534E]">
+              {spanDays === 0
+                ? `Same-day loan · max ${LOAN_VALIDATION_LIMITS.maxSpanDays}-day span`
+                : `${loanDays} days (${spanDays}-day span · ${LOAN_VALIDATION_LIMITS.maxSpanDays}-day max)`}
+            </p>
+            <p className="text-[11px] text-[#78716C]">
+              Pickup &amp; return dates follow UTC calendar days.
+            </p>
+          </div>
         )}
 
         {spanTooLong && (
@@ -271,7 +280,10 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
             className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Borrow window cannot exceed 30 days.</span>
+            <span>
+              Borrow window cannot exceed {LOAN_VALIDATION_LIMITS.maxSpanDays}{" "}
+              days.
+            </span>
           </div>
         )}
 
@@ -301,13 +313,13 @@ export function BorrowModal({ tool, onClose, onSuccess }: BorrowModalProps) {
               <span className="font-normal text-[#57534E]">(optional)</span>
             </label>
             <span className="font-mono text-[11px] tabular-nums text-[#78716C]">
-              {note.length}/500
+              {note.length}/{LOAN_VALIDATION_LIMITS.maxNoteLength}
             </span>
           </div>
           <textarea
             id="borrow-note"
             rows={3}
-            maxLength={500}
+            maxLength={LOAN_VALIDATION_LIMITS.maxNoteLength}
             value={note}
             onChange={(event) => setNote(event.target.value)}
             placeholder="Share what you are working on or preferred pickup window."
