@@ -421,9 +421,12 @@ export function AdminPanelTab() {
                                 loan.toolNameSnapshot
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#15803D] transition-colors hover:bg-[#D1FAE5] disabled:opacity-50"
+                            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#15803D] transition-colors hover:bg-[#D1FAE5] disabled:opacity-50"
                           >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Check
+                              className="h-3.5 w-3.5 shrink-0"
+                              aria-hidden="true"
+                            />
                             {isMarkingReturned ? "Updating..." : "Mark Returned"}
                           </button>
                         ) : (
