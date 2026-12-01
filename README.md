@@ -96,7 +96,7 @@ Every automated request between Convex and n8n shares the signing contract in [`
 
 ## What I Would Change to Run This in Production
 
-- **Pin by Immutable Image Digest:** [`docker-compose.yml`](docker-compose.yml) pins `n8nio/n8n:2.50.5`; in production, pin by `@sha256:...` digest and automate upgrades through Renovate or Dependabot.
+- **Pin by Immutable Image Digest:** [`docker-compose.yml`](docker-compose.yml) pins `n8nio/n8n:2.49.9`; in production, pin by `@sha256:...` digest and automate upgrades through Renovate or Dependabot.
 - **Lock Down n8n Node Environment Access:** Flip `N8N_BLOCK_ENV_ACCESS_IN_NODE=true` and move non-secret URLs into n8n **Variables** (`$vars.*`) instead of reading container `$env` in expressions.
 - **Transactional Email Provider:** Replace `notification-sink` with **Resend** or **AWS SES** using verified sending domains (SPF, DKIM, DMARC), bounce/complaint webhooks, and per-user notification opt-outs.
 - **Dead-Letter Queue & Out-of-Band Alerting:** Route deliveries that exhaust retries to a dead-letter queue and alert via **Slack / PagerDuty** so a Convex outage never drops error visibility.
@@ -119,7 +119,7 @@ lendloop/
 │   ├── notification-sink/         # Non-root ESM HTTP echo receiver (masked email summaries)
 │   └── __tests__/                 # Cross-layer n8n workflow & sink server tests
 ├── scripts/verify-hmac.mjs        # Zero-dep CLI verifier for inbound/outbound HMAC & optional --post-sink
-├── docker-compose.yml             # Loopback-bound n8nio/n8n:2.50.5 (:5678) + notification-sink (:4000)
+├── docker-compose.yml             # Loopback-bound n8nio/n8n:2.49.9 (:5678) + notification-sink (:4000)
 ├── .env.example                   # Complete env template (Next.js, Docker/n8n, Convex)
 └── README.md
 ```

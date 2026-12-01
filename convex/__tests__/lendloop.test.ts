@@ -1789,4 +1789,49 @@ describe("LendLoop Convex backend", () => {
 
     await t.finishAllScheduledFunctions(() => {});
   });
+
+  it("10. listMyRequests & listIncomingRequests retain active approved loans when >100 historical returned loans exist", async () => {
+    const t = convexTest(schema, modules);
+    const { alice, bob, aliceId, bobId } = await setupUsers(t);
+    const today = getTodayUTC();
+
+    const toolId = await alice.mutation(api.tools.create, {
+      name: "Pressure Washer",
+      category: "garden",
+      condition: "good",
+      description: "2000 PSI electric washer with surface attachment",
+    });
+
+    await t.run(async (ctx) => {
+      const olderBase = Date.now() - 10_000_000;
+      for (let i = 0; i < 105; i++) {
+        await ctx.db.insert("loans", {
+          toolId,
+          toolNameSnapshot: "Pressure Washer",
+          ownerId: aliceId,
+          borrowerId: bobId,
+          startDate: "2025-01-01",
+          endDate: "2025-01-02",
+          status: "returned",
+          reminderCount: 0,
+          createdAt: olderBase + i,
+          updatedAt: olderBase + i,
+        });
+      }
+    });
+
+    const latestLoanId = await bob.mutation(api.loans.requestBorrow, {
+      toolId,
+      startDate: today,
+      endDate: addDaysUTC(today, 2),
+    });
+    await alice.mutation(api.loans.approveRequest, { loanId: latestLoanId });
+
+    const bobLoans = await bob.query(api.loans.listMyRequests, {});
+    const aliceLoans = await alice.query(api.loans.listIncomingRequests, {});
+    expect(bobLoans.some((l) => l._id === latestLoanId && l.status === "approved")).toBe(true);
+    expect(aliceLoans.some((l) => l._id === latestLoanId && l.status === "approved")).toBe(true);
+
+    await t.finishAllScheduledFunctions(() => {});
+  });
 });

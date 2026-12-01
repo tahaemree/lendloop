@@ -485,7 +485,7 @@ export const listMyRequests = query({
 
     const loans = await ctx.db
       .query("loans")
-      .withIndex("by_borrower_status", (q) => q.eq("borrowerId", user._id))
+      .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
       .order("desc")
       .take(100);
 
@@ -552,7 +552,7 @@ export const listIncomingRequests = query({
 
     const loans = await ctx.db
       .query("loans")
-      .withIndex("by_owner_status", (q) => q.eq("ownerId", user._id))
+      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
       .order("desc")
       .take(100);
 
