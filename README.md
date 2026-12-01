@@ -130,7 +130,7 @@ lendloop/
 <summary><strong>Local Setup Guide (Full Clerk + Convex + Docker n8n Stack)</strong></summary>
 
 ### Prerequisites
-- **Node.js 22+** (or 20+) and **npm**
+- **Node.js 24 LTS** (or 22+) and **npm**
 - **Docker** and **Docker Compose** (v2)
 - A **Clerk** application and a **Convex** project (`npx convex dev`)
 
