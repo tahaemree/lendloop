@@ -118,9 +118,9 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
 
       <nav
         aria-label="Workspace sections"
-        className="mt-6 border-b border-[#E7E5E4]"
+        className="mt-6 sm:border-b sm:border-[#E7E5E4]"
       >
-        <div role="tablist" className="flex flex-wrap gap-1">
+        <div role="tablist" className="flex flex-wrap gap-2 sm:gap-1">
           {tabs.map((tab, index) => {
             const isSelected = currentTab === tab.id;
             return (
@@ -137,10 +137,10 @@ function WorkspaceContent({ me }: { me: SyncedUser }) {
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
                 onKeyDown={(event) => handleTabKeyDown(event, index)}
-                className={`inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors sm:px-4 ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors sm:rounded-none sm:border-0 sm:border-b-2 sm:bg-transparent sm:px-4 sm:py-2.5 ${
                   isSelected
-                    ? "border-[#C2410C] text-[#1C1917]"
-                    : "border-transparent text-[#57534E] hover:border-[#D6D3D1] hover:text-[#1C1917]"
+                    ? "border-[#C2410C] bg-[#FFF7ED] text-[#1C1917] sm:border-[#C2410C] sm:bg-transparent"
+                    : "border-[#E7E5E4] bg-[#FFFFFF] text-[#57534E] hover:border-[#D6D3D1] hover:text-[#1C1917] sm:border-transparent sm:bg-transparent"
                 }`}
               >
                 <span>{tab.label}</span>
