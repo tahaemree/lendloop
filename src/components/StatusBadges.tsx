@@ -196,14 +196,11 @@ export function AutomationBadge({
 
   let text = "";
   let title: string | undefined;
-  let failureDetail: string | undefined;
 
   if (isFailure) {
-    text = `Notification failed · ${formatRelativeTime(latestEvent.createdAt)}`;
-    failureDetail = latestEvent.errorDetail;
+    text = `Notification delayed · ${formatRelativeTime(latestEvent.createdAt)}`;
     title =
-      latestEvent.errorDetail ??
-      "Automated notification delivery failed. An admin can inspect the Automation Events Log.";
+      "An automated reminder could not be delivered yet. Your loan status and dates are unchanged.";
   } else if (lastReminderSentAt) {
     text = `Reminder sent ${formatRelativeTime(lastReminderSentAt)}`;
     if (reminderCount > 1) {
@@ -220,7 +217,7 @@ export function AutomationBadge({
   return (
     <span
       title={title}
-      aria-label={failureDetail ? `${text}: ${failureDetail}` : text}
+      aria-label={title ? `${text}. ${title}` : text}
       className={`inline-flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
         isFailure
           ? "border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]"
@@ -229,11 +226,6 @@ export function AutomationBadge({
     >
       <Bell className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{text}</span>
-      {failureDetail && (
-        <span className="font-mono text-[11px] font-normal text-[#991B1B]">
-          ({failureDetail})
-        </span>
-      )}
     </span>
   );
 }

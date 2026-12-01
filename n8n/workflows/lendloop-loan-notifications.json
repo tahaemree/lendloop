@@ -159,7 +159,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ $json }}",
         "options": {
-          "timeout": 10000
+          "timeout": 2500
         }
       },
       "id": "a1b2c3d4-1001-4000-8000-000000000008",
@@ -172,7 +172,7 @@
       ],
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 2000
+      "waitBetweenTries": 500
     },
     {
       "parameters": {

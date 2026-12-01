@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { requireUser } from "./lib/auth";
 import {
@@ -440,7 +440,6 @@ async function fetchRecentAutomationEventsMap(
       source: "convex" | "n8n";
       deliveryStatus: "pending" | "sent" | "recorded" | "failed";
       summary: string;
-      errorDetail?: string;
       createdAt: number;
     }>
   >();
@@ -468,7 +467,6 @@ async function fetchRecentAutomationEventsMap(
         source: evt.source,
         deliveryStatus: evt.deliveryStatus,
         summary: evt.summary,
-        errorDetail: evt.errorDetail,
         createdAt: evt.createdAt,
       })),
     );
@@ -477,17 +475,44 @@ async function fetchRecentAutomationEventsMap(
   return map;
 }
 
+function mergeUniqueLoans(
+  ...batches: ReadonlyArray<ReadonlyArray<Doc<"loans">>>
+): Doc<"loans">[] {
+  const byId = new Map<Id<"loans">, Doc<"loans">>();
+  for (const batch of batches) {
+    for (const loan of batch) {
+      byId.set(loan._id, loan);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 export const listMyRequests = query({
   args: {},
   handler: async (ctx) => {
     const user = await requireUser(ctx);
     const todayUTC = getTodayUTC();
 
-    const loans = await ctx.db
-      .query("loans")
-      .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
-      .order("desc")
-      .take(100);
+    const [pendingLoans, approvedLoans, recentHistory] = await Promise.all([
+      ctx.db
+        .query("loans")
+        .withIndex("by_borrower_status", (q) =>
+          q.eq("borrowerId", user._id).eq("status", "pending"),
+        )
+        .collect(),
+      ctx.db
+        .query("loans")
+        .withIndex("by_borrower_status", (q) =>
+          q.eq("borrowerId", user._id).eq("status", "approved"),
+        )
+        .collect(),
+      ctx.db
+        .query("loans")
+        .withIndex("by_borrower", (q) => q.eq("borrowerId", user._id))
+        .order("desc")
+        .take(100),
+    ]);
+    const loans = mergeUniqueLoans(pendingLoans, approvedLoans, recentHistory);
 
     const uniqueOwnerIds = Array.from(new Set(loans.map((l) => l.ownerId)));
     const [ownerDocs, eventsByLoan] = await Promise.all([
@@ -550,11 +575,26 @@ export const listIncomingRequests = query({
     const user = await requireUser(ctx);
     const todayUTC = getTodayUTC();
 
-    const loans = await ctx.db
-      .query("loans")
-      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
-      .order("desc")
-      .take(100);
+    const [pendingLoans, approvedLoans, recentHistory] = await Promise.all([
+      ctx.db
+        .query("loans")
+        .withIndex("by_owner_status", (q) =>
+          q.eq("ownerId", user._id).eq("status", "pending"),
+        )
+        .collect(),
+      ctx.db
+        .query("loans")
+        .withIndex("by_owner_status", (q) =>
+          q.eq("ownerId", user._id).eq("status", "approved"),
+        )
+        .collect(),
+      ctx.db
+        .query("loans")
+        .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+        .order("desc")
+        .take(100),
+    ]);
+    const loans = mergeUniqueLoans(pendingLoans, approvedLoans, recentHistory);
 
     const uniqueBorrowerIds = Array.from(
       new Set(loans.map((l) => l.borrowerId)),

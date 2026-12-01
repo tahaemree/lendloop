@@ -619,7 +619,15 @@ export function DemoStoreProvider({
                 state.automationEvents
                   .filter((e) => e.loanId === loan._id)
                   .sort((a, b) => b.createdAt - a.createdAt)
-                  .slice(0, 3);
+                  .slice(0, 3)
+                  .map((evt) => ({
+                    _id: evt._id,
+                    eventType: evt.eventType,
+                    source: evt.source,
+                    deliveryStatus: evt.deliveryStatus,
+                    summary: evt.summary,
+                    createdAt: evt.createdAt,
+                  }));
               return {
                 ...loan,
                 ownerDisplayName: owner?.displayName ?? "Neighbor",
@@ -642,7 +650,15 @@ export function DemoStoreProvider({
                 state.automationEvents
                   .filter((e) => e.loanId === loan._id)
                   .sort((a, b) => b.createdAt - a.createdAt)
-                  .slice(0, 3);
+                  .slice(0, 3)
+                  .map((evt) => ({
+                    _id: evt._id,
+                    eventType: evt.eventType,
+                    source: evt.source,
+                    deliveryStatus: evt.deliveryStatus,
+                    summary: evt.summary,
+                    createdAt: evt.createdAt,
+                  }));
               return {
                 ...loan,
                 borrowerDisplayName: borrower?.displayName ?? "Neighbor",

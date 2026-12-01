@@ -81,6 +81,28 @@ describe("notification-sink HTTP server", () => {
       idempotencyKey: "loan_101:request_approved",
     });
 
+    const dupNotifyRes = await fetch(`${baseUrl}/notify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventType: "request_approved",
+        loanId: "loan_101",
+        toolName: "Miter Saw",
+        recipientRole: "borrower",
+        recipientEmail: "neighbor@example.com",
+        idempotencyKey: "loan_101:request_approved",
+        subject: "Borrow request approved: Miter Saw",
+        message: "Duplicate retry",
+      }),
+    });
+    expect(dupNotifyRes.status).toBe(200);
+    expect(await dupNotifyRes.json()).toEqual({
+      ok: true,
+      received: true,
+      deduplicated: true,
+      idempotencyKey: "loan_101:request_approved",
+    });
+
     const listRes = await fetch(`${baseUrl}/notifications`);
     expect(listRes.status).toBe(200);
     const listData = (await listRes.json()) as {

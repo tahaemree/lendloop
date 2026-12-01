@@ -61,7 +61,7 @@ export function BrowseToolsTab({ onManageListings }: BrowseToolsTabProps) {
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search drills, ladders, camp stoves..."
+              placeholder="Search tools and descriptions..."
               className="w-full rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] py-2 pr-9 pl-9 text-sm text-[#1C1917] placeholder:text-[#78716C]"
             />
             {search.length > 0 && (

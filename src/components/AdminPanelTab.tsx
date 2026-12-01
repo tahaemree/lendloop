@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ShieldCheck, Trash2 } from "lucide-react";
+import { Check, ShieldCheck, Trash2 } from "lucide-react";
 import { api, type Id } from "../lib/convex";
 import { useAppMutation, useAppQuery } from "../lib/convex-hooks";
 import { extractErrorMessage, formatTimestamp } from "../lib/constants";
@@ -42,6 +42,7 @@ export function AdminPanelTab() {
 
   const setTrustedLender = useAppMutation(api.admin.setTrustedLender);
   const removeTool = useAppMutation(api.tools.remove);
+  const markReturned = useAppMutation(api.loans.markReturned);
   const [failuresOnly, setFailuresOnly] = useState(false);
 
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
@@ -97,6 +98,24 @@ export function AdminPanelTab() {
       setBusyIds((prev) => {
         const next = new Set(prev);
         next.delete(toolId);
+        return next;
+      });
+    }
+  }
+
+  async function handleMarkReturned(loanId: Id<"loans">, toolName: string) {
+    setError(null);
+    setStatusMessage(null);
+    setBusyIds((prev) => new Set(prev).add(loanId));
+    try {
+      await markReturned({ loanId });
+      setStatusMessage(`Marked "${toolName}" as returned.`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(loanId);
         return next;
       });
     }
@@ -349,34 +368,59 @@ export function AdminPanelTab() {
                   <th className="px-5 py-3">Dates</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Reminders</th>
+                  <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E7E5E4]">
-                {allLoans.map((loan) => (
-                  <tr key={loan._id}>
-                    <td className="px-5 py-3 font-medium text-[#1C1917]">
-                      {loan.toolNameSnapshot}
-                    </td>
-                    <td className="px-5 py-3 text-[#57534E]">
-                      {loan.borrowerDisplayName}
-                    </td>
-                    <td className="px-5 py-3 text-[#57534E]">
-                      {loan.ownerDisplayName}
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-xs tabular-nums text-[#1C1917]">
-                      {loan.startDate} → {loan.endDate}
-                    </td>
-                    <td className="px-5 py-3">
-                      <LoanStatusBadge
-                        status={loan.status}
-                        isOverdue={loan.isOverdue}
-                      />
-                    </td>
-                    <td className="px-5 py-3 text-right font-mono text-xs tabular-nums text-[#57534E]">
-                      {loan.reminderCount}
-                    </td>
-                  </tr>
-                ))}
+                {allLoans.map((loan) => {
+                  const isMarkingReturned = busyIds.has(loan._id);
+
+                  return (
+                    <tr key={loan._id}>
+                      <td className="px-5 py-3 font-medium text-[#1C1917]">
+                        {loan.toolNameSnapshot}
+                      </td>
+                      <td className="px-5 py-3 text-[#57534E]">
+                        {loan.borrowerDisplayName}
+                      </td>
+                      <td className="px-5 py-3 text-[#57534E]">
+                        {loan.ownerDisplayName}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 font-mono text-xs tabular-nums text-[#1C1917]">
+                        {loan.startDate} → {loan.endDate}
+                      </td>
+                      <td className="px-5 py-3">
+                        <LoanStatusBadge
+                          status={loan.status}
+                          isOverdue={loan.isOverdue}
+                        />
+                      </td>
+                      <td className="px-5 py-3 text-right font-mono text-xs tabular-nums text-[#57534E]">
+                        {loan.reminderCount}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {loan.status === "approved" ? (
+                          <button
+                            type="button"
+                            disabled={isMarkingReturned}
+                            onClick={() =>
+                              void handleMarkReturned(
+                                loan._id,
+                                loan.toolNameSnapshot
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#BBF7D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#15803D] transition-colors hover:bg-[#D1FAE5] disabled:opacity-50"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            {isMarkingReturned ? "Updating..." : "Mark Returned"}
+                          </button>
+                        ) : (
+                          <span className="text-xs text-[#78716C]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

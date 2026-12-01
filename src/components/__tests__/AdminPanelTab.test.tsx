@@ -72,6 +72,7 @@ const mockEvents = [
 
 const mockSetTrusted = vi.fn();
 const mockRemoveTool = vi.fn();
+const mockMarkReturned = vi.fn();
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: FunctionReference<"query">) => {
@@ -82,10 +83,12 @@ vi.mock("convex/react", () => ({
     if (name === "admin:listAutomationEvents") return mockEvents;
     return undefined;
   },
-  useMutation: (fn: FunctionReference<"mutation">) =>
-    getFunctionName(fn) === "admin:setTrustedLender"
-      ? mockSetTrusted
-      : mockRemoveTool,
+  useMutation: (fn: FunctionReference<"mutation">) => {
+    const name = getFunctionName(fn);
+    if (name === "admin:setTrustedLender") return mockSetTrusted;
+    if (name === "loans:markReturned") return mockMarkReturned;
+    return mockRemoveTool;
+  },
 }));
 
 let container: HTMLDivElement;
@@ -96,8 +99,10 @@ beforeEach(() => {
     true;
   mockSetTrusted.mockReset();
   mockRemoveTool.mockReset();
+  mockMarkReturned.mockReset();
   mockSetTrusted.mockResolvedValue("u1");
   mockRemoveTool.mockResolvedValue("t1");
+  mockMarkReturned.mockResolvedValue("l1");
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -166,6 +171,20 @@ describe("AdminPanelTab", () => {
     });
     expect(container.textContent).toContain(
       "Revoked Trusted Lender badge from Maya Chen."
+    );
+
+    // Mark approved loan returned from All Loans table
+    const markReturnedBtn = Array.from(container.querySelectorAll("button")).find(
+      (btn) => btn.textContent?.includes("Mark Returned")
+    ) as HTMLButtonElement;
+    expect(markReturnedBtn).toBeTruthy();
+    await act(async () => {
+      markReturnedBtn.click();
+    });
+
+    expect(mockMarkReturned).toHaveBeenCalledWith({ loanId: "l1" });
+    expect(container.textContent).toContain(
+      'Marked "DeWalt Hammer Drill" as returned.'
     );
   });
 });

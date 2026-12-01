@@ -69,8 +69,14 @@ describe("StatusBadges", () => {
         />
       );
     });
-    expect(container.textContent).toContain("Notification failed · 10m ago");
-    expect(container.querySelector("span")?.getAttribute("title")).toBe(
+    expect(container.textContent).toContain("Notification delayed · 10m ago");
+    expect(container.textContent).not.toContain("HTTP 502 from n8n");
+    const badgeEl = container.querySelector("span");
+    expect(badgeEl?.getAttribute("title")).not.toContain("HTTP 502 from n8n");
+    expect(badgeEl?.getAttribute("aria-label")).toContain(
+      "Notification delayed · 10m ago"
+    );
+    expect(badgeEl?.getAttribute("aria-label")).not.toContain(
       "HTTP 502 from n8n"
     );
   });

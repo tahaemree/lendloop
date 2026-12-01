@@ -90,7 +90,7 @@
           ]
         },
         "options": {
-          "timeout": 10000
+          "timeout": 5000
         }
       },
       "id": "b1c2d3e4-2001-4000-8000-000000000005",
@@ -139,7 +139,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ { \"eventType\": $json.eventType, \"loanId\": $json.loanId, \"toolName\": $json.toolName, \"endDate\": $json.endDate, \"daysOverdue\": $json.daysOverdue, \"borrowerDisplayName\": $json.borrowerDisplayName, \"borrowerEmail\": $json.borrowerEmail, \"utcDay\": $json.utcDay, \"idempotencyKey\": $json.idempotencyKey, \"channel\": $json.channel, \"subject\": $json.subject, \"message\": $json.message } }}",
         "options": {
-          "timeout": 10000
+          "timeout": 5000
         }
       },
       "id": "b1c2d3e4-2001-4000-8000-000000000007",
@@ -217,7 +217,7 @@
         "rawContentType": "application/json",
         "body": "={{ $json.bodyString }}",
         "options": {
-          "timeout": 10000
+          "timeout": 5000
         }
       },
       "id": "b1c2d3e4-2001-4000-8000-000000000010",

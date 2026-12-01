@@ -173,6 +173,8 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       const sendNotification = getNode(workflow, "Send Notification");
       expect(sendNotification.retryOnFail).toBe(true);
       expect(sendNotification.maxTries).toBe(3);
+      expect(sendNotification.waitBetweenTries).toBe(500);
+      expect((sendNotification.parameters?.options as Record<string, unknown>)?.timeout).toBe(2500);
       expect(String(sendNotification.parameters?.url)).toContain(
         "($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim()",
       );
@@ -406,7 +408,9 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       const signItemErrorNode = getNode(workflow, "Sign Item Error HMAC");
 
       expect(String(fetchNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
+      expect((fetchNode.parameters?.options as Record<string, unknown>)?.timeout).toBe(5000);
       expect(String(recordNode.parameters?.url)).toContain("($env.LENDLOOP_CONVEX_SITE_URL || '')");
+      expect((recordNode.parameters?.options as Record<string, unknown>)?.timeout).toBe(5000);
       expect(String(reportErrorNode.parameters?.url)).toContain(
         "($env.LENDLOOP_CONVEX_SITE_URL || '')",
       );
@@ -417,6 +421,7 @@ describe("n8n workflow JSONs — cross-layer HMAC & runtime contract", () => {
       expect(String(sendNode.parameters?.url)).toContain(
         "($env.LENDLOOP_NOTIFICATION_SINK_URL || 'http://notification-sink:4000/notify').trim()",
       );
+      expect((sendNode.parameters?.options as Record<string, unknown>)?.timeout).toBe(5000);
       expect(sendNode.onError).toBe("continueErrorOutput");
       expect(recordNode.onError).toBe("continueErrorOutput");
 

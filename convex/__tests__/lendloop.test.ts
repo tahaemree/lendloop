@@ -636,9 +636,26 @@ describe("LendLoop Convex backend", () => {
     const bobReqsUnconfigured = await bob.query(api.loans.listMyRequests, {});
     const req1 = bobReqsUnconfigured.find((r) => r._id === loan1);
     expect(req1?.recentAutomationEvents[0]?.deliveryStatus).toBe("failed");
-    expect(req1?.recentAutomationEvents[0]?.errorDetail).toContain(
-      "skipped_unconfigured",
+    expect("errorDetail" in req1!.recentAutomationEvents[0]).toBe(false);
+
+    const aliceIncomingUnconfigured = await alice.query(
+      api.loans.listIncomingRequests,
+      {},
     );
+    const incomingReq1 = aliceIncomingUnconfigured.find((r) => r._id === loan1);
+    expect(incomingReq1?.recentAutomationEvents[0]?.deliveryStatus).toBe(
+      "failed",
+    );
+    expect("errorDetail" in incomingReq1!.recentAutomationEvents[0]).toBe(false);
+
+    const adminUnconfiguredEvents = await admin.query(
+      api.admin.listAutomationEvents,
+      { limit: 10 },
+    );
+    const adminFailedEvent = adminUnconfiguredEvents.find(
+      (e) => e.idempotencyKey === `request_created:${loan1}`,
+    );
+    expect(adminFailedEvent?.errorDetail).toContain("skipped_unconfigured");
 
     // With webhook env configured, signs canonical payload and updates deliveryStatus to "sent"
     const webhookSecret = "convex-to-n8n-secret";
@@ -1790,7 +1807,7 @@ describe("LendLoop Convex backend", () => {
     await t.finishAllScheduledFunctions(() => {});
   });
 
-  it("10. listMyRequests & listIncomingRequests retain active approved loans when >100 historical returned loans exist", async () => {
+  it("10. listMyRequests & listIncomingRequests retain older active approved loans even when >100 newer historical loans exist", async () => {
     const t = convexTest(schema, modules);
     const { alice, bob, aliceId, bobId } = await setupUsers(t);
     const today = getTodayUTC();
@@ -1802,8 +1819,26 @@ describe("LendLoop Convex backend", () => {
       description: "2000 PSI electric washer with surface attachment",
     });
 
+    // Insert the active approved loan FIRST with an older createdAt timestamp
+    const olderTs = Date.now() - 20_000_000;
+    let olderApprovedLoanId!: Id<"loans">;
     await t.run(async (ctx) => {
-      const olderBase = Date.now() - 10_000_000;
+      olderApprovedLoanId = await ctx.db.insert("loans", {
+        toolId,
+        toolNameSnapshot: "Pressure Washer",
+        ownerId: aliceId,
+        borrowerId: bobId,
+        startDate: today,
+        endDate: addDaysUTC(today, 2),
+        status: "approved",
+        approvedAt: olderTs,
+        reminderCount: 0,
+        createdAt: olderTs,
+        updatedAt: olderTs,
+      });
+
+      // Insert 105 NEWER returned/cancelled historical loans AFTER the older approved loan
+      const newerBase = Date.now() - 10_000;
       for (let i = 0; i < 105; i++) {
         await ctx.db.insert("loans", {
           toolId,
@@ -1812,25 +1847,26 @@ describe("LendLoop Convex backend", () => {
           borrowerId: bobId,
           startDate: "2025-01-01",
           endDate: "2025-01-02",
-          status: "returned",
+          status: i % 2 === 0 ? "returned" : "cancelled",
           reminderCount: 0,
-          createdAt: olderBase + i,
-          updatedAt: olderBase + i,
+          createdAt: newerBase + i,
+          updatedAt: newerBase + i,
         });
       }
     });
 
-    const latestLoanId = await bob.mutation(api.loans.requestBorrow, {
-      toolId,
-      startDate: today,
-      endDate: addDaysUTC(today, 2),
-    });
-    await alice.mutation(api.loans.approveRequest, { loanId: latestLoanId });
-
     const bobLoans = await bob.query(api.loans.listMyRequests, {});
     const aliceLoans = await alice.query(api.loans.listIncomingRequests, {});
-    expect(bobLoans.some((l) => l._id === latestLoanId && l.status === "approved")).toBe(true);
-    expect(aliceLoans.some((l) => l._id === latestLoanId && l.status === "approved")).toBe(true);
+    expect(
+      bobLoans.some(
+        (l) => l._id === olderApprovedLoanId && l.status === "approved",
+      ),
+    ).toBe(true);
+    expect(
+      aliceLoans.some(
+        (l) => l._id === olderApprovedLoanId && l.status === "approved",
+      ),
+    ).toBe(true);
 
     await t.finishAllScheduledFunctions(() => {});
   });

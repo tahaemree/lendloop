@@ -142,6 +142,18 @@ export function createNotificationServer() {
         }
 
         const summary = toSummary(parsed);
+        if (
+          summary.idempotencyKey &&
+          deliveries.some((d) => d.idempotencyKey === summary.idempotencyKey)
+        ) {
+          return sendJson(res, 200, {
+            ok: true,
+            received: true,
+            deduplicated: true,
+            idempotencyKey: summary.idempotencyKey,
+          });
+        }
+
         deliveries.unshift(summary);
         if (deliveries.length > MAX_STORED) {
           deliveries.length = MAX_STORED;
